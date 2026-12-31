@@ -5,6 +5,7 @@ __pycache__/
 venv/
 env/
 saves/
+logs/
 *.json
 !src/eh/static/manifest.json
 .idea/

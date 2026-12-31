@@ -9,6 +9,7 @@ from .bot import SoloBot
 from .choices import Ask, AskChoice, AskDieReroll, AskYesNo
 from .data.investigators import INVESTIGATORS
 from .engine import GameCtx, GameEngine
+from .game_logger import GameLogger, default_log_dir
 from .model import OMEN_RU, SKILL_RU
 from .render_ru import DIFFICULTY_RU
 from .rules.ancients import ANCIENT_ONES
@@ -343,8 +344,19 @@ def serialize_engine(engine: GameEngine, log_offset: int = 0) -> dict[str, Any]:
         elif not how_ru and r.location:
             how_ru = f"Отправьтесь в локацию «{ctx.loc_name(r.location)}» и выберите контакт слуха «{r.name_ru}»."
         eff_ru = r.effect_ru
-        if not eff_ru and r.gate_close_forbidden:
-            eff_ru = "Пока слух активен, врата нельзя закрывать. Если закончатся жетоны Древних, безысходность вырастет на +1 за каждые открытые врата."
+        if r.gate_close_forbidden:
+            eff_ru = (
+                f"Пока слух активен, врата нельзя закрывать. Каждую фазу Мифа (во время Расплаты) "
+                f"с карты снимается 1 жетон Древних (осталось: {r.tokens}). Когда останется 0 — "
+                f"безысходность вырастет на +1 за каждые открытые врата."
+            )
+        elif not eff_ru and r.on_zero_doom > 0:
+            eff_ru = (
+                f"Каждую фазу Мифа (во время Расплаты) с карты снимается 1 жетон Древних (осталось: {r.tokens}). "
+                f"Когда останется 0 — безысходность вырастет на +{r.on_zero_doom}."
+            )
+        elif not eff_ru:
+            eff_ru = f"Каждую фазу Мифа (во время Расплаты) с карты снимается 1 жетон Древних (осталось: {r.tokens}). Если закончатся — слух провалится."
         rumor_d = {
             "id": r.id,
             "name_ru": r.name_ru,
@@ -421,8 +433,9 @@ def _safe_slot_name(name: str) -> str:
 class GameSession:
     """Holds an active GameEngine instance and executes UI / mobile JSON actions."""
 
-    def __init__(self, save_dir: str | Path | None = None) -> None:
+    def __init__(self, save_dir: str | Path | None = None, log_dir: str | Path | None = None) -> None:
         self.save_dir = Path(save_dir) if save_dir else Path.cwd() / "saves"
+        self.logger = GameLogger(log_dir=log_dir if log_dir else default_log_dir())
         self.engine: GameEngine | None = None
         self.bot: SoloBot = SoloBot(seed=1042)
         self.log_cursor: int = 0
@@ -430,6 +443,7 @@ class GameSession:
     def _consume_payload(self) -> dict[str, Any]:
         assert self.engine is not None
         payload = serialize_engine(self.engine, log_offset=self.log_cursor)
+        payload["log_file"] = self.logger.current_log_name
         self.log_cursor = payload["log_total"]
         return payload
 
@@ -459,21 +473,26 @@ class GameSession:
         self.bot = SoloBot(seed=int(seed) + 1000)
         self.log_cursor = 0
         self.engine.start()
+        self.logger.start_game(self.engine, label="ui")
         return self._consume_payload()
 
     def answer(self, reply: Any) -> dict[str, Any]:
         if self.engine is None:
             raise RuntimeError("No active game")
-        if not self.engine.finished and self.engine.current_ask is not None:
+        cur_ask = self.engine.current_ask
+        if not self.engine.finished and cur_ask is not None:
             self.engine.answer(reply)
+            self.logger.record_step(self.engine, ask=cur_ask, reply=reply)
         return self._consume_payload()
 
     def bot_step(self) -> dict[str, Any]:
         if self.engine is None:
             raise RuntimeError("No active game")
-        if not self.engine.finished and self.engine.current_ask is not None:
-            reply = self.bot.decide(self.engine.current_ask, self.engine.state)
+        cur_ask = self.engine.current_ask
+        if not self.engine.finished and cur_ask is not None:
+            reply = self.bot.decide(cur_ask, self.engine.state)
             self.engine.answer(reply)
+            self.logger.record_step(self.engine, ask=cur_ask, reply=reply)
         return self._consume_payload()
 
     def bot_play_until_action(self, max_steps: int = 25) -> dict[str, Any]:
@@ -492,6 +511,7 @@ class GameSession:
                 break
             reply = self.bot.decide(cur_ask, self.engine.state)
             self.engine.answer(reply)
+            self.logger.record_step(self.engine, ask=cur_ask, reply=reply)
             steps += 1
         return self._consume_payload()
 
@@ -517,6 +537,7 @@ class GameSession:
             raise FileNotFoundError(f"Сохранение «{slot}» не найдено.")
         self.engine = load_game(path)
         self.log_cursor = 0
+        self.logger.start_game(self.engine, label=f"load_{slot}")
         return self._consume_payload()
 
     def list_saves(self) -> list[dict[str, Any]]:

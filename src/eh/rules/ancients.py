@@ -161,7 +161,7 @@ ANCIENT_ONES: dict[str, AncientOneDef] = {
         base_doom=15,
         elder_tokens_on_omen=1,
         awakening_title_ru="Мир уничтожен!",
-        awakening_story_ru="Безысходность достигла предела. Мир уничтожен! Сыщики проиграли.",
+        awakening_story_ru="Мир уничтожен. Сыщики проиграли.",
         stage_color_counts={1: (1, 2, 1), 2: (2, 3, 1), 3: (2, 4, 0)},
     ),
     "cthulhu": AncientOneDef(
@@ -255,8 +255,7 @@ def register_ancient_triggers(bus: EventBus) -> None:
                 ctx,
                 GameEnded(
                     "defeat",
-                    f"ДРЕВНИЙ ПРОБУДИЛСЯ ({adef.name_ru} — «{adef.awakening_title_ru}») "
-                    f"Безысходность достигла {st.doom}/{st.max_doom}. {adef.awakening_story_ru}",
+                    f"ДРЕВНИЙ ПРОБУДИЛСЯ — {adef.name_ru} («{adef.awakening_title_ru}»)! Безысходность достигла {st.doom}/{st.max_doom}. {adef.awakening_story_ru}",
                 ),
             )
 
@@ -265,8 +264,8 @@ def register_ancient_triggers(bus: EventBus) -> None:
     @bus.react(ReckoningStarted, when=lambda ctx, _ev: ctx.state.ancient_id == "azathoth", priority=30, name="azathoth_reckoning_doom_plus_1")
     def _azathoth_reckoning(ctx: GameCtx, _ev: ReckoningStarted):
         if ctx.state.status == "ongoing":
-            yield from apply_doom_delta(ctx, 1, "расплата Азатота")
             yield from emit(ctx, AncientOneReckoned("Азатот", "безысходность +1"))
+            yield from apply_doom_delta(ctx, 1, "расплата Азатота")
 
     @bus.react(ReckoningStarted, when=lambda ctx, _ev: ctx.state.ancient_id == "cthulhu", priority=30, name="cthulhu_reckoning_sea_tokens")
     def _cthulhu_reckoning(ctx: GameCtx, _ev: ReckoningStarted):
@@ -323,6 +322,8 @@ def register_ancient_triggers(bus: EventBus) -> None:
             return
         orig_idx = ctx.state.active_investigator_index
         if m.kind == "gate_match_omen" and ev.omen_matched and not ev.rumor_cleared_id:
+            if m.elder_tokens >= m.tokens_needed:
+                return
             needed = max(1, m.tokens_needed - (1 if ctx.inv and "artifact04" in ctx.inv.artifacts else 0))
             if ctx.inv and len(ctx.inv.clues) >= needed:
                 want = yield AskYesNo(
@@ -361,6 +362,8 @@ def register_ancient_triggers(bus: EventBus) -> None:
         m = ctx.state.active_mystery
         if not m or m.solved or m.kind != "clue_on_gain" or ctx.state.status != "ongoing":
             return
+        if m.clue_tokens >= m.tokens_needed:
+            return
         if not ctx.inv or ev.clue_id not in ctx.inv.clues:
             return
         want = yield AskYesNo(
@@ -380,7 +383,7 @@ def register_ancient_triggers(bus: EventBus) -> None:
         m = ctx.state.active_mystery
         if not m or m.solved or m.kind != "monster_hunt" or ctx.state.status != "ongoing" or not ctx.inv:
             return
-        if not ctx.inv.clues:
+        if m.counter_tokens >= m.tokens_needed or not ctx.inv.clues:
             return
         want = yield AskYesNo(
             prompt_ru=f"Тайна «{m.title_ru}»: побеждён монстр {ev.monster_name_ru}! Потрать 1 улику ({ctx.inv.clues[-1]}), чтобы положить жетон охоты?",
@@ -399,7 +402,7 @@ def register_ancient_triggers(bus: EventBus) -> None:
         m = ctx.state.active_mystery
         if not m or m.solved or m.kind != "yog_spell_cast" or not ev.passed or ctx.state.status != "ongoing" or not ctx.inv:
             return
-        if not ctx.inv.clues:
+        if m.elder_tokens >= m.tokens_needed or not ctx.inv.clues:
             return
         want = yield AskYesNo(
             prompt_ru=f"Тайна «{m.title_ru}»: заклинание «{ev.name_ru}» успешно разыграно! Потрать 1 улику ({ctx.inv.clues[-1]}) для жетона Древних?",

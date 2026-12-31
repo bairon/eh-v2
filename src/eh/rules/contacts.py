@@ -217,7 +217,11 @@ def _apply_fail_effect(ctx: GameCtx, effect: str, reason: str):
             if want and ctx.inv.clues:
                 cid = ctx.inv.clues.pop()
                 yield from emit(ctx, ClueSpent(clue_id=cid, purpose=f"защита рассудка ({reason})"))
+                yield from note(ctx, f"Потрачена 1 улика ({cid}) — потеря рассудка предотвращена ({reason}).")
                 return
+            yield from note(ctx, f"Решено не тратить улику — потеряно 3 рассудка ({reason}).")
+        else:
+            yield from note(ctx, f"Нет улик для защиты — предстоит потеря 3 рассудка ({reason}).")
         yield from apply_sanity_delta(ctx, -3, reason)
     elif effect == "hp_1":
         yield from apply_health_delta(ctx, -1, reason)
@@ -412,13 +416,17 @@ def _resolve_other_world_contact(ctx: GameCtx, *, is_mu_portal: bool):
         if res2.passed:
             if enc.pass2_bonus == "two_clues":
                 yield from gain_clue(ctx, f"Иной мир {enc.id} (бонус)")
+                yield from note(ctx, f"Бонус Иного мира ({enc.id}): успех — получена дополнительная улика.")
             elif enc.pass2_bonus == "spell":
                 yield from gain_spell(ctx, None, f"Иной мир {enc.id}")
+                yield from note(ctx, f"Бонус Иного мира ({enc.id}): успех — изучено новое заклинание.")
             elif enc.pass2_bonus == "artifact":
                 yield from gain_artifact(ctx, None, f"Иной мир {enc.id}")
+                yield from note(ctx, f"Бонус Иного мира ({enc.id}): успех — получен артефакт.")
             else:
                 yield from apply_sanity_delta(ctx, 1, f"Иной мир {enc.id} (бонус)")
         else:
+            yield from note(ctx, f"Бонус Иного мира ({enc.id}): проверка провалена.")
             yield from _apply_fail_effect(ctx, enc.fail2_effect, f"Иной мир {enc.id} (бонус)")
 
 
@@ -464,6 +472,7 @@ def _resolve_mystery_contact(ctx: GameCtx):
                 kind="myst01_contact",
             )
             if want:
+                spent_s = "1 улика" if needed_clues == 1 else f"{needed_clues} ул."
                 for _ in range(needed_clues):
                     cid = ctx.inv.clues.pop()
                     yield from emit(ctx, ClueSpent(clue_id=cid, purpose=f"тайна «{m.title_ru}»"))
@@ -471,7 +480,7 @@ def _resolve_mystery_contact(ctx: GameCtx):
                 from ..events import MysteryTokenPlaced
                 yield from emit(ctx, MysteryTokenPlaced(mystery_id=m.id, location=m.token_location))
                 yield from emit(ctx, MysteryProgressed(mystery_id=m.id, title_ru=m.title_ru, current=m.elder_tokens, needed=m.tokens_needed))
-                yield from emit(ctx, MysteryContactResolved(mystery_id=m.id, summary=f"потрачено улик: {needed_clues}, на тайну положен жетон Древних!"))
+                yield from emit(ctx, MysteryContactResolved(mystery_id=m.id, summary=f"потрачено: {spent_s}, на тайну положен жетон Древних!"))
                 return
         summary = f"проверка пройдена (или недостаточно улик — нужно {needed_clues})." if res.passed else "проверка провалена."
         yield from emit(ctx, MysteryContactResolved(mystery_id=m.id, summary=summary))
@@ -484,6 +493,7 @@ def _resolve_mystery_contact(ctx: GameCtx):
                 kind="myst04_contact",
             )
             if want:
+                spent_s = "1 улика" if needed_clues == 1 else f"{needed_clues} ул."
                 for _ in range(needed_clues):
                     cid = ctx.inv.clues.pop()
                     yield from emit(ctx, ClueSpent(clue_id=cid, purpose=f"тайна «{m.title_ru}»"))
@@ -491,7 +501,7 @@ def _resolve_mystery_contact(ctx: GameCtx):
                 from ..events import MysteryTokenPlaced
                 yield from emit(ctx, MysteryTokenPlaced(mystery_id=m.id, location=m.token_location))
                 yield from emit(ctx, MysteryProgressed(mystery_id=m.id, title_ru=m.title_ru, current=m.elder_tokens, needed=m.tokens_needed))
-                yield from emit(ctx, MysteryContactResolved(mystery_id=m.id, summary=f"потрачено улик: {needed_clues}, на тайну положен жетон Древних!"))
+                yield from emit(ctx, MysteryContactResolved(mystery_id=m.id, summary=f"потрачено: {spent_s}, на тайну положен жетон Древних!"))
                 return
         yield from emit(ctx, MysteryContactResolved(mystery_id=m.id, summary=f"для жетона Древних нужно {needed_clues} ул."))
 

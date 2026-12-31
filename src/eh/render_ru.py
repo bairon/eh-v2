@@ -241,7 +241,7 @@ def format_event(ctx: GameCtx, ev: Any) -> str | None:
         st = "успех" if ev.passed else "провал"
         return f"Заклинание «{ev.name_ru}» ({ev.phase}): {st} - {ev.summary}"
     if isinstance(ev, SpellFlipped):
-        state_s = "перевёрнуто (оборот)" if ev.flipped_now else "возвращено лицевой стороной вверх"
+        state_s = "перевёрнута (оборот)" if ev.flipped_now else "возвращена лицевой стороной вверх"
         return f"  Карта заклинания «{ev.name_ru}» {state_s}."
     if isinstance(ev, SpellDiscarded):
         return f"Заклинание «{ev.name_ru}» ({ev.spell_id}) сброшено ({ev.reason})."
@@ -258,7 +258,7 @@ def format_event(ctx: GameCtx, ev: Any) -> str | None:
     if isinstance(ev, RumorStarted):
         rep = f" (заменил предыдущий слух {ev.replaced_rumor_id})" if ev.replaced_rumor_id else ""
         loc_s = f", локация: {ctx.loc_name(ev.location)}" if ev.location else ""
-        return f"Начат слух «{ev.name_ru}» ({ev.rumor_id}{loc_s}){rep}."
+        return f"Начат слух «{ev.name_ru}» ({ev.rumor_id}{loc_s}, жетонов Древних: {ctx.state.rumor.tokens if ctx.state.rumor else 3}){rep}."
     if isinstance(ev, RumorEnded):
         st = "прекращён" if ev.solved else "провален"
         return f"Слух «{ev.name_ru}» ({ev.rumor_id}) {st}: {ev.reason}."

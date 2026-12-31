@@ -147,8 +147,13 @@ def run_mythos_phase(ctx: GameCtx, *, forced_card_id: str | None = None):
         yield from emit(ctx, MythosCardPeeked(card_id=card_id, name_ru=MYTHOS_CARDS[card_id]["name_ru"]))
 
     card = MYTHOS_CARDS[card_id]
+    actual_stage = card["stage"]
+    for st_num, deck_ids in st.mythos_stage_decks.items():
+        if card_id in deck_ids:
+            actual_stage = st_num
+            break
     st.discard_mythos.append(card_id)
-    yield from emit(ctx, MythosCardDrawn(card_id=card_id, name_ru=card["name_ru"], stage=card["stage"]))
+    yield from emit(ctx, MythosCardDrawn(card_id=card_id, name_ru=card["name_ru"], stage=actual_stage))
 
     # 1. Omen advance (or player pick on yellow_11)
     if card.get("event") == "pick_omen":
@@ -261,7 +266,9 @@ def run_mythos_phase(ctx: GameCtx, *, forced_card_id: str | None = None):
             if ch == "accept":
                 yield from gain_condition(c, "dark_pact", card["name_ru"])
                 yield from gain_clue(c, card["name_ru"])
+                yield from note(c, "Принят Тёмный пакт и получена 1 улика.")
             else:
+                yield from note(c, "Отказ от Тёмного пакта: потеря 1 рассудка.")
                 yield from apply_sanity_delta(c, -1, card["name_ru"])
         yield from _apply_mythos_to_all_investigators(ctx, _pact)
         summaries.append("испытание Тёмного пакта")
@@ -316,6 +323,8 @@ def run_mythos_phase(ctx: GameCtx, *, forced_card_id: str | None = None):
         )
         st.rumor = new_rumor
         yield from emit(ctx, RumorStarted(rumor_id=new_rumor.id, name_ru=new_rumor.name_ru, location=new_rumor.location, replaced_rumor_id=replaced_id))
+        loc_r_s = f" ({ctx.loc_name(new_rumor.location)})" if new_rumor.location else ""
+        summaries.append(f"начат слух «{new_rumor.name_ru}»{loc_r_s}")
         if new_rumor.how_to_solve_ru:
             yield from note(ctx, f"Как закрыть слух «{new_rumor.name_ru}»: {new_rumor.how_to_solve_ru}")
 

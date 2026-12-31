@@ -743,6 +743,24 @@ class TestKeyMechanics(unittest.TestCase):
         opt_ids = [o.id for o in ask.options]
         self.assertNotIn("africa", opt_ids, "Heart of Africa must NEVER appear as a ship route on leg 2")
 
+    def test_combat_weapon_and_will_bonuses_are_never_double_counted(self) -> None:
+        from eh.events import SkillTestRolled
+        from eh.rules.combat import run_monster_combat
+
+        # Akachi (will=4, strength=2) with Derringer (+1 str) and Protective Amulet (+1 will) vs Cultist -> will=6 (4+1 Akachi+1 amulet), strength=3 (2+1 derringer, NOT 4!)
+        ctx = _make_bare_ctx(die_values=[6, 6])
+        ctx.inv.id = "akachi"
+        ctx.inv.skills = {"lore": 3, "influence": 2, "observation": 2, "strength": 2, "will": 4}
+        ctx.inv.assets = ["asset32", "asset35"]
+        ctx.inv.clues.clear()
+        ctx.inv.focus = 0
+        ctx.state.monsters.append(BoardMonster("cultist@arkham#1", "cultist", "arkham", 1))
+        eng = GameEngine(ctx, run_monster_combat(ctx, ctx.state.monsters[0]))
+        eng.start()
+        rolled = {e.skill: e.dice_pool for e in ctx.events if isinstance(e, SkillTestRolled)}
+        self.assertEqual(6, rolled["will"], "Akachi will 4 + 1 combat + 1 Protective Amulet = 6 (not double-counted!)")
+        self.assertEqual(3, rolled["strength"], "Akachi str 2 + 1 Derringer = 3 (must NOT be double-counted as 4!)")
+
 
 if __name__ == "__main__":
     unittest.main()

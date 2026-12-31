@@ -116,15 +116,18 @@ def register_card_and_investigator_triggers(bus: EventBus) -> None:
             ev.bonus_dice += best_art_ow
         if ev.context_tag == "spell_cast" and ev.skill == "lore" and inv.has_asset("asset07"):
             ev.bonus_dice += 1
-        if ev.context_tag == "combat_strength":
-            best_weapon = max(
-                (ctx.catalog.assets[a].combat_strength_bonus for a in inv.assets if a in ctx.catalog.assets),
-                default=0,
-            )
-            if "artifact10" in inv.artifacts:
-                best_weapon = max(best_weapon, 3)
-            if "artifact11" in inv.artifacts:
-                best_weapon = max(best_weapon, 5)
+        if ev.context_tag in ("combat_strength", "combat_strength_holy_water"):
+            if ev.context_tag == "combat_strength_holy_water":
+                best_weapon = 5
+            else:
+                best_weapon = max(
+                    (ctx.catalog.assets[a].combat_strength_bonus for a in inv.assets if a in ctx.catalog.assets),
+                    default=0,
+                )
+                if "artifact10" in inv.artifacts:
+                    best_weapon = max(best_weapon, 3)
+                if "artifact11" in inv.artifacts:
+                    best_weapon = max(best_weapon, 5)
             ev.bonus_dice += best_weapon
         if ev.context_tag == "combat_will":
             best_will = max(

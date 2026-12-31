@@ -181,7 +181,7 @@
       rumorHtml = `
         <div class="rumor-alert ${r.gate_close_forbidden ? "danger" : ""}">
           <div class="rumor-head">
-            <div><strong>Слух: ${esc(r.name_ru)}</strong> <span class="muted">(${esc(r.id)}, жетонов Древних: <strong>${r.tokens}</strong>)</span></div>
+            <div><strong>Слух: ${esc(r.name_ru)}</strong> <span class="muted">(${esc(r.id)}, осталось жетонов Древних: <strong>${r.tokens}</strong>)</span></div>
             ${gateBanTag}
           </div>
           ${r.location_ru ? `<div>Локация слуха: <strong>${esc(r.location_ru)}</strong></div>` : ""}
@@ -445,6 +445,10 @@
 
   function renderLog() {
     const list = $("logList");
+    const logFileEl = $("logFileName");
+    if (logFileEl && state.game) {
+      logFileEl.textContent = state.game.log_file ? `Файл: logs/${state.game.log_file}` : "";
+    }
     const lines = state.logNewestFirst ? [...state.fullLog].reverse() : state.fullLog;
     list.innerHTML = lines.map((line) => {
       let cls = "log-line";

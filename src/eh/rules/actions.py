@@ -370,6 +370,8 @@ def _do_acquire_assets(ctx: GameCtx):
                 bought += 1
                 yield from gain_asset(ctx, picked, "резерв активов")
                 yield from emit(ctx, AssetAcquired(asset_id=picked, cost=adef.cost))
+    if bought == 0 and st.status == "ongoing":
+        yield from note(ctx, f"Активы не приобретены (успехов Влияния: {res.successes}).")
     if bought == 0 and st.reserve_assets and res.passed is False:
         discard_opts = [ChoiceOption("SKIP", "Ничего не сбрасывать")] + [
             ChoiceOption(aid, f"Сбросить из резерва: {ctx.asset_def(aid).name_ru} (цена {ctx.asset_def(aid).cost})")

@@ -9,6 +9,7 @@ from pathlib import Path
 from typing import Any
 from urllib.parse import parse_qs, urlparse
 
+from .game_logger import default_log_dir
 from .web_api import GameSession, catalog_payload
 
 STATIC_DIR = Path(__file__).parent / "static"
@@ -165,6 +166,7 @@ def run_web_server(host: str = "0.0.0.0", port: int = 8765) -> None:
     print(f"  На компьютере: http://localhost:{actual_port}")
     if host in ("0.0.0.0", "::") and lan_ip != "127.0.0.1":
         print(f"  На телефоне (в той же Wi-Fi сети): http://{lan_ip}:{actual_port}")
+    print(f"  Логи партий сохраняются в: {srv.session.logger.log_dir}")
     print("  Для остановки нажмите Ctrl+C.")
     try:
         srv.serve_forever()

@@ -174,6 +174,32 @@ class TestWebUiAndApi(unittest.TestCase):
             summary = format_board_summary(eng.ctx)
             self.assertIn("Как разгадать тайну", summary)
 
+    def test_game_session_persists_logs_and_trace_to_disk_and_passes_engine_audit(self) -> None:
+        from eh.game_logger import audit_game_engine
+
+        with tempfile.TemporaryDirectory() as tmp:
+            tmp_p = Path(tmp)
+            sess = GameSession(save_dir=tmp_p / "saves", log_dir=tmp_p / "logs")
+            st = sess.new_game(seed=42, investigator_ids=("akachi",), ancient_id="azathoth", difficulty="normal")
+            self.assertIsNotNone(st["log_file"])
+            for _ in range(250):
+                if st["finished"]:
+                    break
+                st = sess.bot_step()
+            self.assertTrue(st["finished"])
+            assert sess.engine is not None
+            self.assertEqual([], audit_game_engine(sess.engine), "Full game through GameSession must pass 100% engine rules audit")
+
+            log_files = list((tmp_p / "logs").glob("*.log"))
+            trace_files = list((tmp_p / "logs").glob("*_trace.json"))
+            self.assertEqual(1, len(log_files))
+            self.assertEqual(1, len(trace_files))
+            log_text = log_files[0].read_text(encoding="utf-8")
+            self.assertIn("Аудит правил движка: OK (0 нарушений)", log_text)
+            trace_json = json.loads(trace_files[0].read_text(encoding="utf-8"))
+            self.assertEqual("azathoth", trace_json["config"]["ancient_id"])
+            self.assertGreater(len(trace_json["steps"]), 10)
+
 
 if __name__ == "__main__":
     unittest.main()

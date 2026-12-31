@@ -24,17 +24,13 @@ from .spells import available_combat_spells, cast_wither_combat_spell
 def run_monster_combat(ctx: GameCtx, monster: BoardMonster):
     """Resolve interactive combat against one monster. Returns True if investigator won (monster defeated)."""
     mdef = ctx.monster_def(monster.monster_id)
-    extra_str = max((ctx.asset_def(a).combat_strength_bonus for a in ctx.inv.assets if a in ctx.catalog.assets), default=0)
-    extra_will = max((ctx.asset_def(a).combat_will_bonus for a in ctx.inv.assets if a in ctx.catalog.assets), default=0)
-    if "artifact10" in ctx.inv.artifacts:
-        extra_str = max(extra_str, 3)
-        extra_will = max(extra_will, 2)
-    if "artifact11" in ctx.inv.artifacts:
-        extra_str = max(extra_str, 5)
+    extra_will = 0
+    extra_str = 0
 
     yield from emit(ctx, CombatStarted(monster_instance_id=monster.instance_id, monster_name_ru=mdef.name_ru))
     monster_defeated = False
     ctx.inv.combat_spell_bonus = 0
+    holy_water_boost = False
 
     while monster.toughness_left > 0 and ctx.state.status == "ongoing":
         # Optional combat spell «Лишение силы» (spell03/spell04) before combat round
@@ -96,17 +92,19 @@ def run_monster_combat(ctx: GameCtx, monster: BoardMonster):
             )
             if want_hw:
                 yield from discard_asset(ctx, "asset38", f"бой с {mdef.name_ru}")
-                extra_str = max(extra_str, 5)
+                holy_water_boost = True
 
-        # 2. Combat (Strength) check
+        # 2. Combat (Strength) check (passive weapon bonuses are added once by card_triggers.py!)
+        ctag = "combat_strength_holy_water" if holy_water_boost else "combat_strength"
         str_res = yield from perform_skill_test(
             ctx,
             "strength",
             modifier=mdef.strength_mod,
             extra_bonus=extra_str + ctx.inv.combat_spell_bonus,
             purpose=f"Сила против {mdef.name_ru}",
-            context_tag="combat_strength",
+            context_tag=ctag,
         )
+        holy_water_boost = False
         if str_res.passed:
             dmg_taken = 0
         else:

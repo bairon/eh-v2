@@ -1,0 +1,134 @@
+<!doctype html>
+<html lang="ru">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="theme-color" content="#0f141f">
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+  <link rel="manifest" href="/manifest.json">
+  <title>Древний Ужас v2</title>
+  <link rel="stylesheet" href="/app.css">
+</head>
+<body>
+  <header class="topbar">
+    <div class="topbar-left">
+      <div class="brand">Древний Ужас <span class="brand-ver">v2</span></div>
+      <div class="hud-pills" id="hudPills"></div>
+    </div>
+    <div class="topbar-actions">
+      <button class="btn btn-ghost" id="btnMap" type="button">Карта</button>
+      <button class="btn btn-ghost" id="btnSaves" type="button">Сейвы</button>
+      <button class="btn btn-gold" id="btnNewGame" type="button">Новая партия</button>
+    </div>
+  </header>
+
+  <main class="layout">
+    <!-- LEFT / TOP COLUMN: World Status + Investigators + Chronicle -->
+    <section class="col-main">
+      <div class="doom-panel card" id="doomPanel"></div>
+      <div class="board-strip card" id="boardStrip"></div>
+      <div class="section-head">
+        <h2>Сыщики</h2>
+        <span class="muted" id="phaseBadge"></span>
+      </div>
+      <div class="investigators-grid" id="investigatorsGrid"></div>
+
+      <div class="card log-card">
+        <div class="section-head">
+          <h2>Хроника партии</h2>
+          <button class="btn btn-xs btn-ghost" id="btnToggleLogOrder" type="button">Сначала новые</button>
+        </div>
+        <div class="log-list" id="logList"></div>
+      </div>
+    </section>
+
+    <!-- RIGHT / STICKY MOBILE BOTTOM COLUMN: Active Decision Panel -->
+    <aside class="col-action">
+      <div class="card action-card" id="actionCard">
+        <div class="action-header">
+          <span class="badge badge-gold" id="actionBadge">Ход</span>
+          <span class="muted" id="actionTurnWho"></span>
+        </div>
+        <div id="actionBody">
+          <p class="muted">Загрузка партии...</p>
+        </div>
+        <div class="action-footer" id="actionFooter">
+          <button class="btn btn-ghost btn-sm" id="btnBotStep" type="button">Ход бота</button>
+          <button class="btn btn-ghost btn-sm" id="btnBotPlay" type="button">До конца фазы</button>
+        </div>
+      </div>
+    </aside>
+  </main>
+
+  <!-- MODAL: World Map (36 locations) -->
+  <div class="modal hidden" id="mapModal" role="dialog" aria-modal="true">
+    <div class="modal-sheet modal-wide">
+      <div class="modal-head">
+        <h2>Карта мира (36 локаций)</h2>
+        <button class="btn btn-ghost btn-sm" data-close="mapModal" type="button">Закрыть</button>
+      </div>
+      <div class="modal-toolbar">
+        <div class="seg-tabs" id="mapTabs">
+          <button class="seg-btn active" data-space="all" type="button">Все</button>
+          <button class="seg-btn" data-space="city" type="button">Города</button>
+          <button class="seg-btn" data-space="wild" type="button">Глушь</button>
+          <button class="seg-btn" data-space="sea" type="button">Море</button>
+        </div>
+        <span class="muted small" id="mapCurrentHint"></span>
+      </div>
+      <div class="map-body" id="mapBody"></div>
+      <div class="loc-inspector card" id="locInspector"></div>
+    </div>
+  </div>
+
+  <!-- MODAL: New Game Setup -->
+  <div class="modal hidden" id="setupModal" role="dialog" aria-modal="true">
+    <div class="modal-sheet modal-wide">
+      <div class="modal-head">
+        <h2>Новая партия</h2>
+        <button class="btn btn-ghost btn-sm" data-close="setupModal" type="button">Закрыть</button>
+      </div>
+      <div class="setup-body" id="setupBody">
+        <h3>1. Выберите Древнего</h3>
+        <div class="choice-cards" id="ancientPicker"></div>
+
+        <h3>2. Сыщики (от 1 до 4)</h3>
+        <p class="muted small">Нажмите на карточки сыщиков для выбора отряда (первый выбранный станет ведущим).</p>
+        <div class="inv-picker" id="invPicker"></div>
+
+        <h3>3. Сложность и сид</h3>
+        <div class="diff-row" id="diffPicker"></div>
+        <div class="seed-row">
+          <label for="seedInput">Сид генератора:</label>
+          <input id="seedInput" type="number" value="42" inputmode="numeric">
+          <button class="btn btn-ghost btn-sm" id="btnRandSeed" type="button">Случайный</button>
+        </div>
+      </div>
+      <div class="modal-foot">
+        <span class="muted small" id="setupSummary"></span>
+        <button class="btn btn-gold" id="btnStartGame" type="button">Начать партию</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- MODAL: Save / Load -->
+  <div class="modal hidden" id="saveModal" role="dialog" aria-modal="true">
+    <div class="modal-sheet">
+      <div class="modal-head">
+        <h2>Сохранения</h2>
+        <button class="btn btn-ghost btn-sm" data-close="saveModal" type="button">Закрыть</button>
+      </div>
+      <div class="save-new-row">
+        <input id="saveNameInput" type="text" placeholder="Название слота (например: before_boss)" value="quick">
+        <button class="btn btn-gold" id="btnDoSave" type="button">Сохранить</button>
+      </div>
+      <h3>Загрузить партию</h3>
+      <div class="save-list" id="saveList"></div>
+    </div>
+  </div>
+
+  <div class="toast hidden" id="toast"></div>
+  <script src="/app.js"></script>
+</body>
+</html>

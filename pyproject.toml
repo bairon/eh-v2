@@ -1,0 +1,5 @@
+[project]
+name = "eh-v2"
+version = "0.3.0"
+description = "Compact event-trigger headless engine + mobile/desktop Web UI for Eldritch Horror (1-4 investigators vs 4 Ancient Ones)"
+requires-python = ">=3.13"

@@ -1,0 +1,17 @@
+{
+  "name": "Древний Ужас v2",
+  "short_name": "Древний Ужас",
+  "description": "Ивент-триггерный движок Eldritch Horror (1-4 сыщика против 4 Древних)",
+  "start_url": "/",
+  "display": "standalone",
+  "orientation": "portrait-primary",
+  "theme_color": "#0f141f",
+  "background_color": "#0f141f",
+  "icons": [
+    {
+      "src": "data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 192 192'%3E%3Crect width='192' height='192' rx='32' fill='%230f141f'/%3E%3Ccircle cx='96' cy='96' r='56' fill='none' stroke='%23d4af37' stroke-width='10'/%3E%3Ccircle cx='96' cy='96' r='24' fill='%23c94a4a'/%3E%3C/svg%3E",
+      "sizes": "192x192",
+      "type": "image/svg+xml"
+    }
+  ]
+}

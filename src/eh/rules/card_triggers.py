@@ -46,45 +46,44 @@ def register_card_and_investigator_triggers(bus: EventBus) -> None:
         )
         if inv.id == "akachi":
             if ev.context_tag == "combat_will" and ev.skill == "will":
-                ev.bonus_dice += 1
+                ev.add_bonus(1, "Акачи")
             if ev.other_world or ev.context_tag in ("search_contact", "mystery_contact"):
-                ev.bonus_dice += 1
-        elif inv.id == "diana" and ev.context_tag == "spell_cast":
-            ev.bonus_dice += 1
+                ev.add_bonus(1, "Акачи")
+        elif inv.id == "diana" and (ev.context_tag == "spell_cast" or ev.other_world):
+            ev.add_bonus(1, "Диана Стэнли")
         elif inv.id == "jacqueline":
             if ev.skill == "will":
-                ev.bonus_dice += 1
+                ev.add_bonus(1, "Жаклин Файн")
             if inv.investigator_reroll_used_round != ctx.state.round_number:
                 inv.investigator_reroll_used_round = ctx.state.round_number
-                ev.bonus_dice += 1
+                ev.add_bonus(1, "Дар медиума")
         elif inv.id == "jim":
             if ev.context_tag == "combat_will" and ev.skill == "will":
-                ev.bonus_dice += 1
+                ev.add_bonus(1, "Джим Калвер")
         elif inv.id == "leo":
-            if ev.context_tag == "combat_strength" and has_ally:
-                ev.bonus_dice += 1
-        elif inv.id == "lily" and ev.context_tag in ("combat_will", "combat_strength"):
-            ev.bonus_dice += 1
+            if ev.context_tag in ("combat_strength", "combat_strength_holy_water", "combat_strength_kerosene") and has_ally:
+                ev.add_bonus(1, "Лео Андерсон")
+        elif inv.id == "lily" and ev.context_tag in ("combat_will", "combat_strength", "combat_strength_holy_water", "combat_strength_kerosene"):
+            ev.add_bonus(1, "Лилия Чен")
         elif inv.id == "lola":
-            # +1 die to her lowest base skill
             min_val = min(inv.skills.values())
             if inv.skills.get(ev.skill, 0) == min_val:
-                ev.bonus_dice += 1
-        elif inv.id == "mark" and ev.context_tag == "combat_strength" and ev.skill == "strength":
-            ev.bonus_dice += 1
+                ev.add_bonus(1, "Лола Хейз")
+        elif inv.id == "mark" and ev.context_tag in ("combat_strength", "combat_strength_holy_water", "combat_strength_kerosene") and ev.skill == "strength":
+            ev.add_bonus(1, "Марк Харриган")
         elif inv.id == "norman" and ev.context_tag == "spell_cast" and ev.skill == "lore":
-            ev.bonus_dice += 2
+            ev.add_bonus(2, "Норман Уизерс")
         elif inv.id == "silas" and ev.context_tag == "location_contact":
             loc = ctx.catalog.locations.get(inv.location)
             if loc and loc.space == "sea":
-                ev.bonus_dice += 1
+                ev.add_bonus(1, "Сайлас Марш")
         elif inv.id == "trish":
             if ev.skill == "observation":
                 loc = ctx.catalog.locations.get(inv.location)
                 if ev.context_tag == "search_contact" or (loc and loc.space == "city" and not ev.other_world):
-                    ev.bonus_dice += 1
+                    ev.add_bonus(1, "Триш Скарборо")
         elif inv.id == "charlie" and has_ally:
-            ev.bonus_dice += 1
+            ev.add_bonus(1, "Чарли Кейн")
         return ev
 
     # --- Passive Asset & Artifact Skill Bonuses (max 1 per skill per EH rules) ---
@@ -93,50 +92,68 @@ def register_card_and_investigator_triggers(bus: EventBus) -> None:
     def _passive_bonuses(ctx: GameCtx, ev: BeforeSkillTest) -> BeforeSkillTest:
         inv = ctx.inv
         best_asset_bonus = 0
+        best_asset_name = ""
         for aid in inv.assets:
             adef = ctx.catalog.assets.get(aid)
             if not adef:
                 continue
-            # Urban Guide (asset39): +1 die to all skill checks while in a city (not Other World)
             if adef.special == "urban_guide" and not ev.other_world:
                 loc = ctx.catalog.locations.get(inv.location)
-                if loc and loc.space == "city":
-                    best_asset_bonus = max(best_asset_bonus, 1)
+                if loc and loc.space == "city" and best_asset_bonus < 1:
+                    best_asset_bonus = 1
+                    best_asset_name = adef.name_ru
             for sk, val in adef.skill_bonus:
-                if sk == ev.skill:
-                    best_asset_bonus = max(best_asset_bonus, val)
-        ev.bonus_dice += best_asset_bonus
+                if sk == ev.skill and val > best_asset_bonus:
+                    best_asset_bonus = val
+                    best_asset_name = adef.name_ru
+        if best_asset_bonus:
+            ev.add_bonus(best_asset_bonus, best_asset_name)
 
         # Artifacts
         if ev.other_world:
-            best_art_ow = max(
-                (ctx.catalog.artifacts[a].other_world_bonus for a in inv.artifacts if a in ctx.catalog.artifacts),
-                default=0,
-            )
-            ev.bonus_dice += best_art_ow
+            best_art_ow = 0
+            best_art_name = ""
+            for a in inv.artifacts:
+                if a in ctx.catalog.artifacts and ctx.catalog.artifacts[a].other_world_bonus > best_art_ow:
+                    best_art_ow = ctx.catalog.artifacts[a].other_world_bonus
+                    best_art_name = ctx.catalog.artifacts[a].name_ru
+            if best_art_ow:
+                ev.add_bonus(best_art_ow, best_art_name)
         if ev.context_tag == "spell_cast" and ev.skill == "lore" and inv.has_asset("asset07"):
-            ev.bonus_dice += 1
-        if ev.context_tag in ("combat_strength", "combat_strength_holy_water"):
+            ev.add_bonus(1, "Оккультные рукописи")
+        if ev.context_tag in ("combat_strength", "combat_strength_holy_water", "combat_strength_kerosene"):
             if ev.context_tag == "combat_strength_holy_water":
-                best_weapon = 5
+                ev.add_bonus(5, "Святая вода")
+            elif ev.context_tag == "combat_strength_kerosene":
+                ev.add_bonus(5, "Керосин")
             else:
-                best_weapon = max(
-                    (ctx.catalog.assets[a].combat_strength_bonus for a in inv.assets if a in ctx.catalog.assets),
-                    default=0,
-                )
-                if "artifact10" in inv.artifacts:
-                    best_weapon = max(best_weapon, 3)
-                if "artifact11" in inv.artifacts:
-                    best_weapon = max(best_weapon, 5)
-            ev.bonus_dice += best_weapon
+                best_weapon = 0
+                best_wname = ""
+                for a in inv.assets:
+                    if a in ctx.catalog.assets and ctx.catalog.assets[a].special != "kerosene_discard":
+                        val = ctx.catalog.assets[a].combat_strength_bonus
+                        if val > best_weapon:
+                            best_weapon = val
+                            best_wname = ctx.catalog.assets[a].name_ru
+                if "artifact10" in inv.artifacts and 3 > best_weapon:
+                    best_weapon, best_wname = 3, "Меч святого Иеронима"
+                if "artifact11" in inv.artifacts and 5 > best_weapon:
+                    best_weapon, best_wname = 5, "Молниемет"
+                if best_weapon:
+                    ev.add_bonus(best_weapon, best_wname)
         if ev.context_tag == "combat_will":
-            best_will = max(
-                (ctx.catalog.assets[a].combat_will_bonus for a in inv.assets if a in ctx.catalog.assets),
-                default=0,
-            )
-            if "artifact10" in inv.artifacts:
-                best_will = max(best_will, 2)
-            ev.bonus_dice += best_will
+            best_will = 0
+            best_wname = ""
+            for a in inv.assets:
+                if a in ctx.catalog.assets:
+                    val = ctx.catalog.assets[a].combat_will_bonus
+                    if val > best_will:
+                        best_will = val
+                        best_wname = ctx.catalog.assets[a].name_ru
+            if "artifact10" in inv.artifacts and 2 > best_will:
+                best_will, best_wname = 2, "Меч святого Иеронима"
+            if best_will:
+                ev.add_bonus(best_will, best_wname)
         return ev
 
     # --- Pocket Watch (asset40): immune to detained («Заключение») ---

@@ -100,6 +100,15 @@ class EhRequestHandler(BaseHTTPRequestHandler):
                 saves = self.server.session.list_saves()
                 self._send_json({"ok": True, "saves": saves})
                 return
+            if path == "/api/logs":
+                logs = self.server.session.list_logs()
+                self._send_json({"ok": True, "logs": logs})
+                return
+            if path == "/api/logs/view":
+                fname = (qs.get("file") or [""])[0]
+                res = self.server.session.read_log(fname)
+                self._send_json({"ok": True, "log": res})
+                return
             if path == "/api/health":
                 self._send_json({"ok": True, "status": "up"})
                 return

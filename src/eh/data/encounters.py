@@ -156,3 +156,16 @@ EXPEDITION_ENCOUNTERS: dict[str, tuple[str, int, str, str]] = {
     "himalayas": ("will", -1, "Найти монастырь в Гималаях", "sanity_2"),
     "antarctica": ("strength", 0, "Пробиться сквозь льды Антарктики", "cond:injury"),
 }
+
+# Signature named-city encounters (inspired by cards_ru.properties)
+CITY_SIGNATURE_CONTACTS: dict[str, LocationEncounterDef] = {
+    "arkham": LocationEncounterDef("lore", 0, "Изучить закрытый отдел библиотеки Мискатоника (Аркхэм)", "clue_or_spell", "cond:amnesia"),
+    "sanfrancisco": LocationEncounterDef("influence", 0, "Встретиться с информаторами Чайна-тауна (Сан-Франциско)", "improve_skill_clue", "cond:debt"),
+    "shanghai": LocationEncounterDef("influence", 0, "Навестить оккультиста Му Сяня в Шанхае", "improve_skill_clue", "hp_1"),
+    "tokyo": LocationEncounterDef("will", 0, "Просить помощи лордов-драконов в Токио", "reduce_doom_clue", "cond:injury"),
+    "london": LocationEncounterDef("observation", 0, "Осмотреть архивы Британского музея (Лондон)", "clue_or_spell", "cond:paranoia"),
+    "rome": LocationEncounterDef("lore", 0, "Исследовать подземные катакомбы Ватикана (Рим)", "bless", "sanity_2"),
+    "istanbul": LocationEncounterDef("observation", 0, "Изучить свитки на Большом базаре (Стамбул)", "heal_clue", "cond:detained"),
+    "buenosaires": LocationEncounterDef("lore", 0, "Осмотреть подземелье змеиного народа (Буэнос-Айрес)", "clue_or_spell", "sanity_2"),
+    "sydney": LocationEncounterDef("will", 0, "Разведать тоннели под мостом Харбор-Бридж (Сидней)", "improve_skill_clue", "cond:hallucinations"),
+}

@@ -2,7 +2,7 @@ from __future__ import annotations
 
 from ..choices import AskChoice, AskYesNo, ChoiceOption
 from ..data.board import EXPEDITION_LOCATIONS
-from ..data.encounters import EXPEDITION_ENCOUNTERS, LOCATION_ENCOUNTER_DECKS, OTHER_WORLD_ENCOUNTERS
+from ..data.encounters import CITY_SIGNATURE_CONTACTS, EXPEDITION_ENCOUNTERS, LOCATION_ENCOUNTER_DECKS, OTHER_WORLD_ENCOUNTERS
 from ..engine import (
     GameCtx,
     apply_doom_delta,
@@ -242,8 +242,12 @@ def _resolve_location_contact(ctx: GameCtx):
     st = ctx.state
     loc_id = ctx.inv.location
     loc = ctx.catalog.locations[loc_id]
-    deck = LOCATION_ENCOUNTER_DECKS[loc.space]
-    enc = deck[ctx.rng.randrange(len(deck))]
+    sig = CITY_SIGNATURE_CONTACTS.get(loc_id)
+    if sig is not None and ctx.rng.random() < 0.55:
+        enc = sig
+    else:
+        deck = LOCATION_ENCOUNTER_DECKS[loc.space]
+        enc = deck[ctx.rng.randrange(len(deck))]
     res = yield from perform_skill_test(ctx, enc.skill, enc.mod, purpose=f"Контакт в локации: {enc.label_ru}", context_tag="location_contact")
     if res.passed:
         reward = enc.pass_reward

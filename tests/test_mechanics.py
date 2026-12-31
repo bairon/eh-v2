@@ -147,7 +147,10 @@ class TestKeyMechanics(unittest.TestCase):
 
         eng = GameEngine(ctx, _do_rest(ctx))
         ask = eng.start()
-        self.assertEqual(4, ctx.inv.hp)
+        self.assertIsInstance(ask, AskChoice)
+        self.assertEqual("rest_focus_choice", ask.kind)
+        ask = eng.answer("HP")
+        self.assertEqual(5, ctx.inv.hp, "REST +1 and Focus spend +1 -> 3 -> 5")
         self.assertEqual(4, ctx.inv.sanity, "REST +1 and King James Bible +1 -> 2 -> 4")
         self.assertIsInstance(ask, AskYesNo)
         self.assertEqual("puzzle_box_rest", ask.kind)
@@ -241,7 +244,6 @@ class TestKeyMechanics(unittest.TestCase):
         # 1) Puzzle box fail keeps asset21 and grants no artifact
         ctx = _make_bare_ctx(die_values=[2])
         ctx.inv.clues.clear()
-        ctx.inv.focus = 0
         ctx.inv.assets = ["asset21"]
 
         from eh.rules.actions import _do_rest
@@ -255,7 +257,6 @@ class TestKeyMechanics(unittest.TestCase):
         # 2) Azathoth cultist: failed Will (roll 1 -> 0 successes, horror 1) triggers cultist special (-1 HP, cultist defeated!)
         ctx2 = _make_bare_ctx(die_values=[1])
         ctx2.inv.clues.clear()
-        ctx2.inv.focus = 0
         ctx2.inv.location = "istanbul"
         ctx2.state.monsters.append(BoardMonster("cultist@istanbul#1", "cultist", "istanbul", 1))
         cultist = ctx2.state.monsters[0]
@@ -267,7 +268,6 @@ class TestKeyMechanics(unittest.TestCase):
         eng2.start()
         self.assertEqual(4, ctx2.inv.hp, "Azathoth cultist horror fail deals 1 HP and defeats cultist")
         self.assertEqual([], ctx2.state.monsters, "Azathoth cultist defeated by special")
-        self.assertEqual(1, ctx2.inv.focus, "defeating cultist grants +1 Focus")
 
     def test_skill_improvement_caps_at_one_and_lily_improves_lowest_skill_at_action_phase_end(self) -> None:
         from eh.engine import improve_skill
@@ -333,7 +333,6 @@ class TestKeyMechanics(unittest.TestCase):
         ctx3.inv.spells = ["spell11"]
         ctx3.inv.sanity = 4
         ctx3.inv.clues.clear()
-        ctx3.inv.focus = 0
         def do_san_loss():
             yield from apply_sanity_delta(ctx3, -2, "тест ужаса")
         eng3 = GameEngine(ctx3, do_san_loss())
@@ -384,11 +383,10 @@ class TestKeyMechanics(unittest.TestCase):
         ctx4.inv.artifacts = ["artifact02"]
         ctx4.inv.assets = ["asset09"]
         ctx4.inv.clues.clear()
-        ctx4.inv.focus = 0
         ctx4.state.gates.append(Gate("arkham", "green"))
 
         def test_free_reroll_and_gate():
-            res = yield from perform_skill_test(ctx4, "lore", -1, purpose="тест лапки", allow_clue_reroll=False, allow_focus_reroll=False)
+            res = yield from perform_skill_test(ctx4, "lore", -1, purpose="тест лапки", allow_clue_reroll=False)
             if res.passed:
                 yield from close_gate(ctx4, "arkham")
 
@@ -411,7 +409,6 @@ class TestKeyMechanics(unittest.TestCase):
         ctx_d.inv.sanity = 4
         ctx_d.inv.skills = {"lore": 4, "influence": 2, "observation": 3, "strength": 3, "will": 1}
         ctx_d.inv.clues.clear()
-        ctx_d.inv.focus = 0
         ctx_d.state.monsters.append(BoardMonster("wraith@arkham#1", "wraith", "arkham", 1))
         wraith = ctx_d.state.monsters[0]
         eng_d = GameEngine(ctx_d, run_monster_combat(ctx_d, wraith))
@@ -440,7 +437,6 @@ class TestKeyMechanics(unittest.TestCase):
         ctx_c.inv.skills = {"lore": 3, "influence": 4, "observation": 3, "strength": 2, "will": 2}
         ctx_c.inv.assets = ["asset12"]
         ctx_c.inv.clues.clear()
-        ctx_c.inv.focus = 0
         from eh.events import SkillTestRolled
         eng_c = GameEngine(ctx_c, perform_skill_test(ctx_c, "lore", 0, purpose="тест Чарли"))
         eng_c.start()
@@ -753,13 +749,78 @@ class TestKeyMechanics(unittest.TestCase):
         ctx.inv.skills = {"lore": 3, "influence": 2, "observation": 2, "strength": 2, "will": 4}
         ctx.inv.assets = ["asset32", "asset35"]
         ctx.inv.clues.clear()
-        ctx.inv.focus = 0
         ctx.state.monsters.append(BoardMonster("cultist@arkham#1", "cultist", "arkham", 1))
         eng = GameEngine(ctx, run_monster_combat(ctx, ctx.state.monsters[0]))
         eng.start()
         rolled = {e.skill: e.dice_pool for e in ctx.events if isinstance(e, SkillTestRolled)}
         self.assertEqual(6, rolled["will"], "Akachi will 4 + 1 combat + 1 Protective Amulet = 6 (not double-counted!)")
         self.assertEqual(3, rolled["strength"], "Akachi str 2 + 1 Derringer = 3 (must NOT be double-counted as 4!)")
+        breakdowns = [e.dice_breakdown_ru for e in ctx.events if isinstance(e, SkillTestRolled)]
+        self.assertTrue(any("Защитный амулет (+1)" in b and "Акачи (+1)" in b for b in breakdowns), f"Missing breakdown: {breakdowns}")
+        self.assertTrue(any("Дерринджер (+1)" in b for b in breakdowns), f"Missing derringer breakdown: {breakdowns}")
+
+    def test_new_assets_and_artifacts_quarantine_charter_kerosene_ttkah_and_flute(self) -> None:
+        from eh.engine import gain_asset
+        from eh.rules.actions import _do_special_action
+
+        # 1) asset04 Карантинная служба deals 4 damage to all monsters in current location
+        ctx = _make_bare_ctx()
+        ctx.inv.location = "rome"
+        ctx.state.monsters.append(BoardMonster("vampire@rome#1", "vampire", "rome", 3))
+        eng = GameEngine(ctx, gain_asset(ctx, "asset04", "тест"))
+        eng.start()
+        self.assertEqual([], ctx.state.monsters, "Quarantine service deals 4 damage and defeats vampire")
+
+        # 2) asset19 Чартерский рейс teleports to chosen location
+        ctx2 = _make_bare_ctx()
+        ctx2.inv.location = "rome"
+        eng2 = GameEngine(ctx2, gain_asset(ctx2, "asset19", "тест"))
+        ask2 = eng2.start()
+        self.assertIsInstance(ask2, AskChoice)
+        self.assertEqual("charter_flight", ask2.kind)
+        eng2.answer("tunguska")
+        self.assertEqual("tunguska", ctx2.inv.location)
+
+        # 3) artifact03 Флейта Внешних богов defeats all monsters in current space for -2 HP & -2 Sanity
+        ctx3 = _make_bare_ctx()
+        ctx3.inv.hp = 5
+        ctx3.inv.sanity = 5
+        ctx3.inv.artifacts = ["artifact03"]
+        ctx3.inv.location = "istanbul"
+        ctx3.state.monsters.append(BoardMonster("riot@istanbul#1", "riot", "istanbul", 3))
+        eng3 = GameEngine(ctx3, _do_special_action(ctx3))
+        eng3.start()
+        self.assertEqual([], ctx3.state.monsters, "Flute of Outer Gods clears all monsters in location")
+        self.assertEqual(3, ctx3.inv.hp)
+        self.assertEqual(3, ctx3.inv.sanity)
+
+    def test_focus_follows_official_eh_rest_rule_and_never_rerolls_dice(self) -> None:
+        from eh.rules.actions import _do_rest
+
+        # 1) Holding 1 focus and 0 clues: failed skill test MUST NOT offer AskDieReroll for focus!
+        ctx = _make_bare_ctx(die_values=[1, 1, 1, 1, 1, 6])
+        ctx.inv.clues.clear()
+        ctx.inv.focus = 1
+        eng = GameEngine(ctx, perform_skill_test(ctx, "lore", 0, purpose="тест провала без улик"))
+        ask = eng.start()
+        self.assertTrue(eng.finished, "Focus must NEVER allow rerolling dice when player has 0 clues")
+        self.assertFalse(any(isinstance(e, __import__("eh.events", fromlist=["DieRerolled"]).DieRerolled) for e in ctx.events))
+        self.assertEqual(1, ctx.inv.focus, "Focus token must stay untouched after failed skill check")
+
+        # 2) Resting with 1 focus and damaged HP/Sanity offers to spend focus for +1 extra HP or Sanity, then refreshes focus to 1!
+        ctx2 = _make_bare_ctx()
+        ctx2.inv.hp = 2
+        ctx2.inv.sanity = 5
+        ctx2.inv.focus = 1
+        eng2 = GameEngine(ctx2, _do_rest(ctx2))
+        ask2 = eng2.start()
+        self.assertIsInstance(ask2, AskChoice)
+        self.assertEqual("rest_focus_choice", ask2.kind)
+        eng2.answer("HP")
+        self.assertTrue(eng2.finished)
+        self.assertEqual(4, ctx2.inv.hp, "Rest +1 + Focus spend +1 -> 2 -> 4 HP")
+        self.assertEqual(5, ctx2.inv.sanity, "Sanity already at max 5 -> stays 5")
+        self.assertEqual(1, ctx2.inv.focus, "Rest grants +1 focus (capped at 1) for next rest")
 
 
 if __name__ == "__main__":

@@ -33,10 +33,10 @@ class AskDieReroll:
     rolls: tuple[int, ...]
     success_faces: tuple[int, ...]
     clues_count: int
-    focus_count: int
     needed: int = 1
     free_reroll_source: str | None = None
     can_cigarette_case: bool = False
+    dice_breakdown_ru: str = ""
     kind: str = "reroll_die"
 
 

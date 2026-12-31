@@ -133,7 +133,7 @@ def format_event(ctx: GameCtx, ev: Any) -> str | None:
             parts.append(f"здоровье +{ev.hp_after - ev.hp_before} ({ev.hp_after}/{ev.max_hp})")
         if ev.sanity_after > ev.sanity_before:
             parts.append(f"рассудок +{ev.sanity_after - ev.sanity_before} ({ev.sanity_after}/{ev.max_sanity})")
-        parts.append(f"фокус {ev.focus_after}")
+        parts.append(f"жетон фокуса: {ev.focus_after}")
         verb_rest = "отдохнула" if ctx.inv.female else "отдохнул"
         return f"{ctx.inv.name_ru} {verb_rest}: {', '.join(parts)}."
     if isinstance(ev, TravelPrepared):
@@ -149,12 +149,10 @@ def format_event(ctx: GameCtx, ev: Any) -> str | None:
     if isinstance(ev, SkillTestRolled):
         status = "успех" if ev.passed else "провал"
         reroll_hint = " [доступен переброс]" if ev.can_reroll else ""
-        return f"Проверка ({ev.purpose}): кубики={list(ev.rolls)}, успехов={ev.successes} (нужно {ev.needed}) - {status}.{reroll_hint}"
+        brk = f" [{ev.dice_breakdown_ru}]" if ev.dice_breakdown_ru else ""
+        return f"Проверка ({ev.purpose}): кубики={list(ev.rolls)}, успехов={ev.successes} (нужно {ev.needed}) - {status}.{brk}{reroll_hint}"
     if isinstance(ev, DieRerolled):
-        if ev.cost_type == "clue":
-            cost_s = f"улику {ev.clue_id}"
-        else:
-            cost_s = "1 фокус"
+        cost_s = f"улику {ev.clue_id}" if ev.cost_type == "clue" else ev.cost_type
         return f"  Переброс кубика #{ev.die_index + 1} (потрачено: {cost_s}): {ev.old_value} -> {ev.new_value} (броски={list(ev.rolls_after)}, успехов={ev.successes_after})."
     if isinstance(ev, FreeDieReroll):
         return f"  Бесплатный переброс кубика #{ev.die_index + 1} ({ev.source}): {ev.old_value} -> {ev.new_value}."

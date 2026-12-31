@@ -76,8 +76,8 @@ def audit_game_engine(engine: GameEngine) -> list[str]:
             issues.append(f"{inv.name_ru} HP out of bounds: {inv.hp}/{inv.max_hp}")
         if not (0 <= inv.sanity <= inv.max_sanity):
             issues.append(f"{inv.name_ru} Sanity out of bounds: {inv.sanity}/{inv.max_sanity}")
-        if inv.focus < 0:
-            issues.append(f"{inv.name_ru} negative focus: {inv.focus}")
+        if inv.focus < 0 or inv.focus > 1:
+            issues.append(f"{inv.name_ru} focus out of range: {inv.focus}")
         if len(inv.tickets) > 2:
             issues.append(f"{inv.name_ru} >2 tickets: {inv.tickets}")
         for sk, b in inv.skill_bonuses.items():
@@ -250,3 +250,86 @@ class GameLogger:
         idx_path = self.log_dir / "index.jsonl"
         with idx_path.open("a", encoding="utf-8") as f:
             f.write(json.dumps(entry, ensure_ascii=False) + "\n")
+
+    def list_logs(self, limit: int = 30) -> list[dict[str, Any]]:
+        """List recent logged games (newest first) from index.jsonl and *.log files."""
+        if not self.log_dir.exists():
+            return []
+        by_file: dict[str, dict[str, Any]] = {}
+        idx_path = self.log_dir / "index.jsonl"
+        if idx_path.exists():
+            for line in idx_path.read_text(encoding="utf-8").splitlines():
+                line = line.strip()
+                if not line:
+                    continue
+                try:
+                    item = json.loads(line)
+                except Exception:
+                    continue
+                lf = item.get("log_file")
+                if not lf:
+                    continue
+                rec = by_file.setdefault(lf, {
+                    "log_file": lf,
+                    "game_id": item.get("game_id", ""),
+                    "timestamp": "",
+                    "ancient_id": "",
+                    "investigators": [],
+                    "difficulty": "",
+                    "seed": 0,
+                    "status": "ongoing",
+                    "round": 1,
+                    "doom": 0,
+                    "max_doom": 0,
+                    "solved_mysteries": [],
+                    "end_reason_ru": "",
+                    "audit_ok": None,
+                })
+                if item.get("event") == "started":
+                    rec["timestamp"] = item.get("timestamp", rec["timestamp"])
+                    rec["ancient_id"] = item.get("ancient_id", rec["ancient_id"])
+                    rec["investigators"] = item.get("investigators", rec["investigators"])
+                    rec["difficulty"] = item.get("difficulty", rec["difficulty"])
+                    rec["seed"] = item.get("seed", rec["seed"])
+                elif item.get("event") == "finished":
+                    rec["timestamp"] = item.get("timestamp", rec["timestamp"])
+                    rec["status"] = item.get("status", rec["status"])
+                    rec["round"] = item.get("round", rec["round"])
+                    rec["doom"] = item.get("doom", rec["doom"])
+                    rec["max_doom"] = item.get("max_doom", rec["max_doom"])
+                    rec["solved_mysteries"] = item.get("solved_mysteries", rec["solved_mysteries"])
+                    rec["end_reason_ru"] = item.get("end_reason_ru", rec["end_reason_ru"])
+                    iss = item.get("audit_issues", [])
+                    rec["audit_ok"] = len(iss) == 0
+
+        # Include any standalone .log files even if index.jsonl was deleted
+        for p in self.log_dir.glob("*.log"):
+            if p.name not in by_file:
+                by_file[p.name] = {
+                    "log_file": p.name,
+                    "game_id": p.stem,
+                    "timestamp": datetime.fromtimestamp(p.stat().st_mtime).isoformat(timespec="seconds"),
+                    "ancient_id": "",
+                    "investigators": [],
+                    "difficulty": "",
+                    "seed": 0,
+                    "status": "saved_log",
+                    "round": 0,
+                    "doom": 0,
+                    "max_doom": 0,
+                    "solved_mysteries": [],
+                    "end_reason_ru": "",
+                    "audit_ok": None,
+                }
+        result = [rec for lf, rec in by_file.items() if (self.log_dir / lf).exists()]
+        result.sort(key=lambda r: r.get("timestamp", ""), reverse=True)
+        return result[:limit]
+
+    def read_log_text(self, filename: str) -> str:
+        safe = Path(filename).name
+        if safe != filename or not safe.endswith(".log"):
+            raise ValueError("Invalid log filename")
+        path = self.log_dir / safe
+        if not path.exists():
+            raise FileNotFoundError(f"Лог «{safe}» не найден.")
+        return path.read_text(encoding="utf-8")

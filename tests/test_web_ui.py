@@ -200,6 +200,19 @@ class TestWebUiAndApi(unittest.TestCase):
             self.assertEqual("azathoth", trace_json["config"]["ancient_id"])
             self.assertGreater(len(trace_json["steps"]), 10)
 
+            # Verify autosave, log listing, log reading, and shortest route on world map!
+            self.assertTrue((tmp_p / "saves" / "autosave.json").exists(), "autosave.json should be written automatically")
+            logs_list = sess.list_logs()
+            self.assertEqual(1, len(logs_list))
+            self.assertTrue(logs_list[0]["audit_ok"])
+            log_view = sess.read_log(logs_list[0]["log_file"])
+            self.assertIn("ИТОГОВОЕ СОСТОЯНИЕ", log_view["text"])
+
+            mp = sess.get_map()
+            ant = next(l for l in mp["seas"] if l["id"] == "antarctica")
+            self.assertTrue(len(ant["path_from_here"]) >= 1 or ant["is_here"])
+            self.assertTrue(len(ant["route_summary_ru"]) >= 1 or ant["is_here"])
+
 
 if __name__ == "__main__":
     unittest.main()

@@ -5,7 +5,7 @@
     map: null,
     fullLog: [],
     logNewestFirst: true,
-    rerollMode: null, // "free" | "clue" | "focus"
+    rerollMode: null, // "free" | "clue"
     mapFilter: "all",
     selectedLocId: null,
     setup: {
@@ -245,7 +245,7 @@
 
       const chips = [];
       chips.push(`<span class="chip chip-clue">Улики: ${inv.clues.length}${inv.clues.length ? ` (${esc(inv.clues.join(", "))})` : ""}</span>`);
-      chips.push(`<span class="chip chip-focus">Фокус: ${inv.focus}</span>`);
+      chips.push(`<span class="chip chip-focus">Фокус: ${inv.focus} (отдых)</span>`);
       if (inv.tickets.length) chips.push(`<span class="chip">Билеты: ${inv.tickets.map((t) => (t === "train" ? "поезд" : "корабль")).join(", ")}</span>`);
       inv.conditions.forEach((c) => chips.push(`<span class="chip chip-${esc(c.kind)}" title="${esc(c.id)}">${esc(c.name_ru)}</span>`));
       inv.assets.forEach((a) => chips.push(`<span class="chip chip-asset" title="${esc(a.desc_ru)}">${esc(a.name_ru)}</span>`));
@@ -388,13 +388,11 @@
       const canFree = Boolean(ask.free_reroll_source);
       const hasMode = state.rerollMode && (
         (state.rerollMode === "free" && canFree) ||
-        (state.rerollMode === "clue" && ask.clues_count > 0) ||
-        (state.rerollMode === "focus" && ask.focus_count > 0)
+        (state.rerollMode === "clue" && ask.clues_count > 0)
       );
       if (!hasMode) {
         if (canFree) state.rerollMode = "free";
         else if (ask.clues_count > 0) state.rerollMode = "clue";
-        else if (ask.focus_count > 0) state.rerollMode = "focus";
         else state.rerollMode = null;
       }
 
@@ -402,12 +400,14 @@
         ? `Нажмите на кубик для бесплатного переброса (${ask.free_reroll_source})`
         : state.rerollMode === "clue"
           ? "Нажмите на неудачный кубик, чтобы перебросить его за 1 улику"
-          : state.rerollMode === "focus"
-            ? "Нажмите на неудачный кубик, чтобы перебросить его за 1 фокус"
-            : "";
+          : "";
 
+      const brkHtml = ask.dice_breakdown_ru
+        ? `<div class="muted small" style="margin-top:4px">Расчёт: <strong>${esc(ask.dice_breakdown_ru)}</strong></div>`
+        : "";
       body.innerHTML = `
         <p class="action-prompt">${esc(ask.prompt_ru)}</p>
+        ${brkHtml}
         <div class="dice-tray">
           ${ask.rolls.map((val, idx) => {
             const isSucc = ask.success_faces.includes(val);
@@ -419,7 +419,6 @@
         <div class="reroll-tools">
           ${canFree ? `<button class="btn btn-ghost btn-sm ${state.rerollMode === "free" ? "reroll-mode-active" : ""}" data-mode="free" type="button">Бесплатно (${esc(ask.free_reroll_source)})</button>` : ""}
           ${ask.clues_count > 0 ? `<button class="btn btn-ghost btn-sm ${state.rerollMode === "clue" ? "reroll-mode-active" : ""}" data-mode="clue" type="button">Улика (${ask.clues_count})</button>` : ""}
-          ${ask.focus_count > 0 ? `<button class="btn btn-ghost btn-sm ${state.rerollMode === "focus" ? "reroll-mode-active" : ""}" data-mode="focus" type="button">Фокус (${ask.focus_count})</button>` : ""}
           ${ask.can_cigarette_case ? `<button class="btn btn-ghost btn-sm" id="btnCigCase" type="button">Сбросить Портсигар (+1 кубик)</button>` : ""}
         </div>
         ${modeLabel ? `<p class="muted small" style="margin:4px 0 8px">${esc(modeLabel)}</p>` : ""}
@@ -548,10 +547,14 @@
     const mystInfo = sel.is_mystery_target && actMyst
       ? `<div class="mystery-card"><strong>Цель активной тайны «${esc(actMyst.title_ru)}»!</strong><div>${esc(actMyst.how_to_solve_ru || "")}</div></div>`
       : "";
+    const routeLine = sel.route_summary_ru
+      ? `<div><strong>${esc(sel.route_summary_ru)}</strong></div>`
+      : "";
     $("locInspector").innerHTML = `
       <div><strong>${esc(sel.name_ru)}</strong> (${esc(sel.id)}, ${esc(sel.space_ru)})${sel.is_here ? " — <strong>вы здесь</strong>" : ""}</div>
       ${rumorInfo}
       ${mystInfo}
+      ${routeLine}
       <div>Врата: ${gateStr} · Монстры: ${monStr} · Улика на поле: ${sel.has_clue ? "есть" : "нет"}</div>
       <div class="muted">Соседи: ${nbStr}</div>
     `;
@@ -656,7 +659,68 @@
   // --- Save / Load Modal ---
   async function openSaveModal() {
     $("saveModal").classList.remove("hidden");
+    switchSaveTab("saves");
     await refreshSavesList();
+  }
+
+  function switchSaveTab(tab) {
+    $("saveTabs").querySelectorAll("[data-save-tab]").forEach((b) => {
+      b.classList.toggle("active", b.dataset.saveTab === tab);
+    });
+    $("tabSavesPane").classList.toggle("hidden", tab !== "saves");
+    $("tabLogsPane").classList.toggle("hidden", tab !== "logs");
+    if (tab === "logs") {
+      $("logsListView").classList.remove("hidden");
+      $("logsDetailView").classList.add("hidden");
+      refreshLogsList();
+    } else {
+      refreshSavesList();
+    }
+  }
+
+  async function refreshLogsList() {
+    try {
+      const data = await api("/api/logs");
+      const list = $("logsList");
+      if (!data.logs.length) {
+        list.innerHTML = `<p class="muted small">Логов партий пока нет — сыграйте хотя бы один ход, и лог автоматически сохранится.</p>`;
+        return;
+      }
+      list.innerHTML = data.logs.map((l) => {
+        let stBadge = `<span class="badge badge-gold">${esc(l.status)}</span>`;
+        if (l.status === "won") stBadge = `<span class="badge badge-teal">ПОБЕДА</span>`;
+        else if (l.status === "defeat") stBadge = `<span class="badge badge-red">ПОРАЖЕНИЕ</span>`;
+        let auditBadge = "";
+        if (l.audit_ok === true) auditBadge = ` · <span style="color:#8df0ad">Аудит: OK</span>`;
+        else if (l.audit_ok === false) auditBadge = ` · <span style="color:#ffb5b5">Аудит: есть замечания</span>`;
+        const ancLabel = l.ancient_name_ru || l.ancient_id || "";
+        const invLabel = (l.investigators_ru && l.investigators_ru.length ? l.investigators_ru : (l.investigators || [])).join(", ");
+        return `
+          <div class="save-item">
+            <div>
+              <div>${stBadge} <strong>${esc(ancLabel)}</strong> · ${esc(invLabel)}</div>
+              <div class="muted small">Раунд ${l.round || "-"} · ${esc(l.difficulty || "")} · сид ${l.seed || "-"} · ${esc((l.timestamp || "").replace("T", " "))}${auditBadge}</div>
+            </div>
+            <button class="btn btn-sm btn-gold" data-view-log="${esc(l.log_file)}" type="button">Открыть лог</button>
+          </div>
+        `;
+      }).join("");
+      list.querySelectorAll("[data-view-log]").forEach((b) => {
+        b.addEventListener("click", async () => {
+          try {
+            const res = await api(`/api/logs/view?file=${encodeURIComponent(b.dataset.viewLog)}`);
+            $("logsListView").classList.add("hidden");
+            $("logsDetailView").classList.remove("hidden");
+            $("logDetailName").textContent = res.log.file;
+            $("logDetailText").textContent = res.log.text;
+          } catch (err) {
+            showToast(err.message);
+          }
+        });
+      });
+    } catch (e) {
+      showToast(e.message);
+    }
   }
 
   async function refreshSavesList() {
@@ -715,6 +779,13 @@
     $("btnMap").addEventListener("click", openMapModal);
     $("btnNewGame").addEventListener("click", openSetupModal);
     $("btnSaves").addEventListener("click", openSaveModal);
+    $("btnBackToLogs").addEventListener("click", () => {
+      $("logsDetailView").classList.add("hidden");
+      $("logsListView").classList.remove("hidden");
+    });
+    $("saveTabs").querySelectorAll("[data-save-tab]").forEach((b) => {
+      b.addEventListener("click", () => switchSaveTab(b.dataset.saveTab));
+    });
     $("btnDoSave").addEventListener("click", doSaveGame);
     $("btnStartGame").addEventListener("click", startNewGameFromSetup);
     $("btnRandSeed").addEventListener("click", () => {

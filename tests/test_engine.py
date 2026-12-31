@@ -89,10 +89,10 @@ class TestEngineCore(unittest.TestCase):
 
     def test_create_solo_game_supports_all_four_investigators_and_difficulties(self) -> None:
         expected = {
-            "akachi": ("Акачи Оньеле", "location15", 5, 7, 18),
-            "diana": ("Диана Стэнли", "location07", 7, 5, 18),
-            "lily": ("Лилия Чен", "shanghai", 6, 6, 18),
-            "charlie": ("Чарли Кейн", "sanfrancisco", 4, 8, 18),
+            "akachi": ("Акачи Оньеле", "location15", 5, 7, 19),
+            "diana": ("Диана Стэнли", "location07", 7, 5, 19),
+            "lily": ("Лилия Чен", "shanghai", 6, 6, 19),
+            "charlie": ("Чарли Кейн", "sanfrancisco", 4, 8, 19),
         }
         self.assertEqual(12, len(INVESTIGATORS), "All 12 core investigators should be registered")
         self.assertEqual(4, len(ANCIENT_ONES), "All 4 Ancient Ones should be registered")
@@ -108,7 +108,7 @@ class TestEngineCore(unittest.TestCase):
             self.assertGreaterEqual(len(eng.state.log), 1)
 
         eng_easy = create_solo_game(seed=1, investigator_id="akachi", difficulty="easy")
-        self.assertEqual(20, eng_easy.state.max_doom)
+        self.assertEqual(21, eng_easy.state.max_doom)
         eng_hard = create_solo_game(seed=1, investigator_id="akachi", difficulty="hard")
         self.assertEqual(15, eng_hard.state.max_doom)
 

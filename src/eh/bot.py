@@ -37,6 +37,8 @@ class SoloBot:
                 return True
             if ask.kind == "use_holy_water_combat":
                 return monster_toughness_here(state) >= 2 or inv.hp <= 3
+            if ask.kind == "use_kerosene_combat":
+                return monster_toughness_here(state) >= 2 or inv.hp <= 3
             if ask.kind == "spell_discard_or_sanity":
                 return inv.sanity >= 4
             if ask.kind == "mitigate_sanity_clue":
@@ -56,18 +58,14 @@ class SoloBot:
                 k in ask.purpose
                 for k in ("Ином мире", "Тайна", "Воля против", "Сила против", "Туманы", "Заклинание")
             )
-            if ask.can_cigarette_case and critical and (ask.clues_count == 0 and ask.focus_count == 0):
+            if ask.can_cigarette_case and critical and ask.clues_count == 0:
                 return "cigarette_case"
             if ask.purpose.startswith("Приобретение активов") and len(inv.clues) <= 1:
-                if ask.focus_count > 0:
-                    return ("focus", idx)
                 return "accept_fail"
-            if ask.purpose.startswith("Шкатулка с секретом") and len(inv.clues) <= 1 and ask.focus_count == 0:
+            if ask.purpose.startswith("Шкатулка с секретом") and len(inv.clues) <= 1:
                 return "accept_fail"
             if ask.clues_count > 0 and len(inv.clues) >= 1:
                 return ("clue", idx)
-            if ask.focus_count > 0:
-                return ("focus", idx)
             if ask.can_cigarette_case and critical:
                 return "cigarette_case"
             return "accept_fail"
@@ -160,6 +158,15 @@ class SoloBot:
             opts_sorted = sorted(opts, key=lambda lid: self._bfs_dist(inv.location, lid))
             return opts_sorted[0] if opts_sorted else opts[0]
 
+        if ask.kind == "charter_flight":
+            target = self._preferred_move_target(state)
+            if target and target in opts:
+                return target
+            for pref_lid in ("antarctica", "tunguska", "london", "tokyo", "sanfrancisco"):
+                if pref_lid in opts:
+                    return pref_lid
+            return opts[0]
+
         if ask.kind == "move":
             target = self._preferred_move_target(state)
             if target and state.inv.location == target and "CANCEL" in opts:
@@ -199,6 +206,17 @@ class SoloBot:
             if "GIVE_CLUE" in opts:
                 return "GIVE_CLUE"
             return "CANCEL" if "CANCEL" in opts else opts[0]
+
+        if ask.kind == "rest_focus_choice":
+            hp_missing = inv.max_hp - inv.hp
+            san_missing = inv.max_sanity - inv.sanity
+            if "HP" in opts and hp_missing > 0 and hp_missing >= san_missing:
+                return "HP"
+            if "SANITY" in opts and san_missing > 0:
+                return "SANITY"
+            if "HP" in opts and hp_missing > 0:
+                return "HP"
+            return "SKIP"
 
         if ask.kind == "detained_reckoning":
             return "test"
@@ -280,6 +298,10 @@ class SoloBot:
             out.append("asset27")
         if inv.has_asset("asset38") and "SPECIAL:asset38" not in st.used_actions:
             out.append("asset38")
+        if inv.has_artifact("artifact01") and "SPECIAL:artifact01" not in st.used_actions and inv.sanity > 1 and any(m.location == inv.location for m in st.monsters):
+            out.append("artifact01")
+        if inv.has_artifact("artifact03") and "SPECIAL:artifact03" not in st.used_actions and inv.hp > 2 and inv.sanity > 2 and any(m.location == inv.location for m in st.monsters):
+            out.append("artifact03")
         if inv.has_artifact("artifact05") and "SPECIAL:artifact05" not in st.used_actions and inv.sanity > 1:
             out.append("artifact05")
         if inv.has_artifact("artifact07") and "SPECIAL:artifact07" not in st.used_actions:
@@ -315,6 +337,10 @@ class SoloBot:
             in_city = any(l.id == inv.location and l.space == "city" for l in BOARD_LOCATIONS)
             if (target not in (None, inv.location) and len(inv.tickets) > 0) or (in_city and inv.hp >= 3 and inv.sanity >= 3 and "ACQUIRE_ASSET" not in state.used_actions and len(inv.assets) < 3):
                 return "charlie_extra"
+        if "artifact01" in opts and mons_here and inv.skill_value("lore") >= 4:
+            return "artifact01"
+        if "artifact03" in opts and mons_here and monster_toughness_here(state) >= 4 and inv.hp >= 5 and inv.sanity >= 5:
+            return "artifact03"
         if "artifact11" in opts and mons_here:
             return "artifact11"
         if "asset38" in opts and ("cursed" in inv.conditions or "bless" not in inv.conditions):

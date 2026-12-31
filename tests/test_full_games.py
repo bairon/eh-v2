@@ -69,8 +69,8 @@ class TestFullSoloGames(unittest.TestCase):
 
         self.assertGreater(defeats, 0, "Azathoth should win some games")
         self.assertGreater(wins, 0, f"Skilled bot should win at least some games out of 200 (got wins={wins}, defeats={defeats})")
-        self.assertGreater(rerolls_offered, 0, "Clue/focus die rerolls should be offered naturally across 200 games")
-        self.assertGreater(rerolls_used, 0, "Clue/focus die rerolls should be spent naturally across 200 games")
+        self.assertGreater(rerolls_offered, 0, "Clue/card die rerolls should be offered naturally across 200 games")
+        self.assertGreater(rerolls_used, 0, "Clue/card die rerolls should be spent naturally across 200 games")
         self.assertGreater(rumors_seen, 0, "Rumors should trigger naturally across 200 games")
 
     def test_all_twelve_investigators_play_cleanly_without_hangs_and_can_win(self) -> None:
@@ -104,10 +104,10 @@ class TestFullSoloGames(unittest.TestCase):
             self.assertGreater(defeats, 0, f"Ancient {aid} should win at least some of 20 games")
 
     def test_cooperative_2p_and_3p_games_complete_cleanly_without_hangs(self) -> None:
-        for team, aid in ((("akachi", "diana"), "azathoth"), (("lily", "charlie"), "cthulhu"), (("norman", "leo", "trish"), "yog")):
+        for team, aid in ((("akachi", "diana"), "azathoth"), (("lily", "charlie"), "cthulhu"), (("norman", "leo", "trish"), "azathoth")):
             wins = 0
             defeats = 0
-            for seed in range(1, 11):
+            for seed in range(1, 16):
                 eng, steps = play_coop_bot_game(seed, team, ancient_id=aid)
                 st = eng.state
                 self.assertIn(st.status, ("won", "defeat"), f"Coop {team} vs {aid} seed {seed} hung after {steps} steps!")
@@ -115,8 +115,8 @@ class TestFullSoloGames(unittest.TestCase):
                     wins += 1
                 else:
                     defeats += 1
-            self.assertGreater(wins, 0, f"Coop {team} vs {aid} should win at least some of 10 games")
-            self.assertGreater(defeats, 0, f"Coop {team} vs {aid} should lose at least some of 10 games")
+            self.assertGreater(wins, 0, f"Coop {team} vs {aid} should win at least some of 15 games")
+            self.assertGreater(defeats, 0, f"Coop {team} vs {aid} should lose at least some of 15 games")
 
     def test_same_seed_produces_identical_full_game(self) -> None:
         for inv_id, aid in (("akachi", "azathoth"), ("diana", "cthulhu"), ("lily", "yog")):

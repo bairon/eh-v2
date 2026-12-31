@@ -697,6 +697,21 @@ input[type="text"], input[type="number"] {
   background: var(--bg-card);
   border: 1px solid var(--border);
 }
+.log-pre {
+  background: #0b101a;
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  padding: 12px;
+  max-height: 55dvh;
+  overflow: auto;
+  white-space: pre-wrap;
+  word-break: break-word;
+  font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  font-size: 12.5px;
+  line-height: 1.45;
+  margin: 0;
+  color: var(--text);
+}
 
 .toast {
   position: fixed;

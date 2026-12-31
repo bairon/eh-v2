@@ -7,7 +7,6 @@ from ..engine import (
     apply_sanity_delta,
     discard_asset,
     emit,
-    gain_focus,
     perform_skill_test,
 )
 from ..events import (
@@ -31,6 +30,7 @@ def run_monster_combat(ctx: GameCtx, monster: BoardMonster):
     monster_defeated = False
     ctx.inv.combat_spell_bonus = 0
     holy_water_boost = False
+    kerosene_boost = False
 
     while monster.toughness_left > 0 and ctx.state.status == "ongoing":
         # Optional combat spell «Лишение силы» (spell03/spell04) before combat round
@@ -94,8 +94,25 @@ def run_monster_combat(ctx: GameCtx, monster: BoardMonster):
                 yield from discard_asset(ctx, "asset38", f"бой с {mdef.name_ru}")
                 holy_water_boost = True
 
+        # Optional Kerosene (asset33) boost before Strength check if still fighting
+        if ctx.inv.has_asset("asset33") and monster.toughness_left > 0:
+            want_ker = yield AskYesNo(
+                prompt_ru=f"Бой с {mdef.name_ru}: сбросить «Керосин» (asset33) ради +5 кубиков Силы в этой проверке?",
+                yes_label_ru="Сбросить Керосин (+5 Силы)",
+                no_label_ru="Сохранить Керосин",
+                kind="use_kerosene_combat",
+            )
+            if want_ker:
+                yield from discard_asset(ctx, "asset33", f"бой с {mdef.name_ru}")
+                kerosene_boost = True
+
         # 2. Combat (Strength) check (passive weapon bonuses are added once by card_triggers.py!)
-        ctag = "combat_strength_holy_water" if holy_water_boost else "combat_strength"
+        if holy_water_boost:
+            ctag = "combat_strength_holy_water"
+        elif kerosene_boost:
+            ctag = "combat_strength_kerosene"
+        else:
+            ctag = "combat_strength"
         str_res = yield from perform_skill_test(
             ctx,
             "strength",
@@ -105,6 +122,7 @@ def run_monster_combat(ctx: GameCtx, monster: BoardMonster):
             context_tag=ctag,
         )
         holy_water_boost = False
+        kerosene_boost = False
         if str_res.passed:
             dmg_taken = 0
         else:
@@ -155,7 +173,6 @@ def run_monster_combat(ctx: GameCtx, monster: BoardMonster):
                 location=monster.location,
             ),
         )
-        yield from gain_focus(ctx, 1, f"победа над монстром {mdef.name_ru}")
 
     yield from emit(
         ctx,

@@ -73,7 +73,7 @@ def catalog_payload() -> dict[str, Any]:
             "awakening_story_ru": adef.awakening_story_ru,
         })
     difficulties = [
-        {"id": "easy", "name_ru": "Лёгкая", "desc_ru": "+5 к пределу безысходности, старт +1 фокус"},
+        {"id": "easy", "name_ru": "Лёгкая", "desc_ru": "+6 к пределу безысходности, старт +1 жетон фокуса"},
         {"id": "normal", "name_ru": "Обычная", "desc_ru": "+3 буфер безысходности для живой доски"},
         {"id": "hard", "name_ru": "Сложная", "desc_ru": "Строгий предел безысходности по карте Древнего"},
     ]
@@ -115,9 +115,30 @@ def map_payload(ctx: GameCtx) -> dict[str, Any]:
     cur_neighbors = cur_loc.neighbors()
     cur_gates_here = any(g.location == inv.location for g in st.gates)
     free_left = not st.free_move_used_this_turn
+    loc_map = ctx.catalog.locations
+
+    def _bfs_route(src: str, dst: str) -> list[dict[str, str]]:
+        if src == dst:
+            return []
+        q: list[tuple[str, list[dict[str, str]]]] = [(src, [])]
+        seen = {src}
+        while q:
+            cur_id, path = q.pop(0)
+            loc_obj = loc_map.get(cur_id)
+            if not loc_obj:
+                continue
+            for nid, rtype in loc_obj.neighbors().items():
+                step = {"id": nid, "name_ru": ctx.loc_name(nid), "route_type": rtype, "route_ru": ROUTE_RU.get(rtype, rtype)}
+                new_path = path + [step]
+                if nid == dst:
+                    return new_path
+                if nid not in seen:
+                    seen.add(nid)
+                    q.append((nid, new_path))
+        return []
 
     def _loc_entry(loc_id: str) -> dict[str, Any]:
-        loc = ctx.catalog.locations[loc_id]
+        loc = loc_map[loc_id]
         nbs = []
         for nid, rtype in loc.neighbors().items():
             can_reach = False
@@ -152,6 +173,13 @@ def map_payload(ctx: GameCtx) -> dict[str, Any]:
                 "needs_ticket": needs_ticket,
                 "is_free": bool(loc_id == inv.location and can_reach and not needs_ticket),
             })
+        path_steps = _bfs_route(inv.location, loc_id) if loc_id != inv.location else []
+        path_summary = ""
+        if path_steps:
+            step_strs = [f"{s['name_ru']} ({s['route_ru']})" for s in path_steps]
+            hops = len(path_steps)
+            hop_word = "переход" if hops == 1 else ("перехода" if 2 <= hops <= 4 else "переходов")
+            path_summary = f"Маршрут ({hops} {hop_word}): " + " -> ".join(step_strs)
         return {
             "id": loc_id,
             "name_ru": loc.name_ru,
@@ -171,6 +199,8 @@ def map_payload(ctx: GameCtx) -> dict[str, Any]:
             "is_neighbor": loc_id in cur_neighbors,
             "neighbor_route": ROUTE_RU.get(cur_neighbors[loc_id], "") if loc_id in cur_neighbors else "",
             "neighbors": nbs,
+            "path_from_here": path_steps,
+            "route_summary_ru": path_summary,
         }
 
     cities = [_loc_entry(lid) for lid, loc in ctx.catalog.locations.items() if loc.space == "city"]
@@ -214,10 +244,10 @@ def ask_to_dict(ask: Ask | None) -> dict[str, Any] | None:
             "rolls": list(ask.rolls),
             "success_faces": list(ask.success_faces),
             "clues_count": ask.clues_count,
-            "focus_count": ask.focus_count,
             "needed": ask.needed,
             "free_reroll_source": ask.free_reroll_source,
             "can_cigarette_case": ask.can_cigarette_case,
+            "dice_breakdown_ru": ask.dice_breakdown_ru,
         }
     return None
 
@@ -445,6 +475,11 @@ class GameSession:
         payload = serialize_engine(self.engine, log_offset=self.log_cursor)
         payload["log_file"] = self.logger.current_log_name
         self.log_cursor = payload["log_total"]
+        if self.engine.finished or self.engine.state.round_number >= 1:
+            try:
+                self.save_slot("autosave")
+            except Exception:
+                pass
         return payload
 
     def ensure_game(self) -> dict[str, Any]:
@@ -559,3 +594,17 @@ class GameSession:
             except Exception:
                 continue
         return out
+
+    def list_logs(self) -> list[dict[str, Any]]:
+        anc_names = {k: v.name_ru for k, v in ANCIENT_ONES.items()}
+        inv_names = {i.id: i.name_ru for i in INVESTIGATORS}
+        out = self.logger.list_logs()
+        for rec in out:
+            aid = rec.get("ancient_id", "")
+            rec["ancient_name_ru"] = anc_names.get(aid, aid)
+            rec["investigators_ru"] = [inv_names.get(i, i) for i in rec.get("investigators", [])]
+        return out
+
+    def read_log(self, filename: str) -> dict[str, Any]:
+        text = self.logger.read_log_text(filename)
+        return {"file": filename, "text": text}

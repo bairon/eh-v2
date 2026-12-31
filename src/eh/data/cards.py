@@ -32,6 +32,7 @@ ASSETS: tuple[AssetDef, ...] = (
     AssetDef("asset01", "Учёный-оккультист", "ally", 2, "+1 к Знанию и бесплатный переброс в проверках Знания", skill_bonus=(("lore", 1),)),
     AssetDef("asset02", "Рыболовная сеть", "item", 2, "-1 урон от монстров (мин 1)", special="net_reduce_damage"),
     AssetDef("asset03", "Дорогая одежда", "item", 2, "Каждая 6 при покупке активов считается за 2 успеха", special="fine_clothes"),
+    AssetDef("asset04", "Карантинная служба", "service", 4, "При взятии: все монстры в вашей локации теряют 4 здоровья", special="immediate_quarantine"),
     AssetDef("asset05", "Частная клиника", "service", 2, "При взятии: полное восстановление здоровья и рассудка", special="immediate_heal_full"),
     AssetDef("asset06", "Радиограмма", "service", 1, "При взятии: получить 1 улику", special="immediate_gain_clue"),
     AssetDef("asset07", "Оккультные рукописи", "item-tome", 1, "+1 кубик при чтении заклинаний (Знание)", special="arcane_manuscripts"),
@@ -44,6 +45,7 @@ ASSETS: tuple[AssetDef, ...] = (
     AssetDef("asset16", "Ватиканский миссионер", "ally", 2, "+1 к Воле и бесплатный переброс Воли", skill_bonus=(("will", 1),)),
     AssetDef("asset17", "Сумеречный серебряный ритуал", "service", 3, "При взятии: безысходность -1", special="immediate_doom_1"),
     AssetDef("asset18", "Убежище", "service", 2, "При взятии: сбросить 1 состояние", special="immediate_discard_cond"),
+    AssetDef("asset19", "Чартерский рейс", "service", 1, "При взятии: бесплатный перелёт в любую локацию мира", special="immediate_charter_flight"),
     AssetDef("asset20", "Библия короля Якова", "item-tome", 2, "При отдыхе восстановите +1 рассудок", special="king_james_bible"),
     AssetDef("asset21", "Шкатулка с секретом", "trinket", 3, "При отдыхе: Наблюдение - 2; при успехе сбросьте и возьмите 1 артефакт", special="puzzle_box"),
     AssetDef("asset22", "Бинты", "item", 1, "При потере здоровья: можно сбросить, уменьшив потерю на 2", special="bandages"),
@@ -56,6 +58,7 @@ ASSETS: tuple[AssetDef, ...] = (
     AssetDef("asset29", "Святой крест", "item", 2, "+2 кубика в бою (воля)", combat_will_bonus=2),
     AssetDef("asset31", "Кинжал душ", "item-weapon-magical", 2, "+1 воля и +2 сила в бою", combat_strength_bonus=2, combat_will_bonus=1),
     AssetDef("asset32", "Дерринджер", "trinket-weapon", 1, "+1 кубик в бою (сила)", combat_strength_bonus=1),
+    AssetDef("asset33", "Керосин", "item", 1, "В бою: можно сбросить, чтобы получить +5 кубиков Силы в одной проверке", special="kerosene_discard"),
     AssetDef("asset34", "Исследователь Ложи", "ally", 3, "При победе над монстром: +1 рассудок и +1 улика", special="lodge_researcher"),
     AssetDef("asset35", "Защитный амулет", "item", 1, "+1 кубик в бою (воля)", combat_will_bonus=1),
     AssetDef("asset36", "Пистолет 45-го калибра", "item-weapon", 2, "+3 кубика в бою (сила)", combat_strength_bonus=3),
@@ -66,7 +69,9 @@ ASSETS: tuple[AssetDef, ...] = (
 )
 
 ARTIFACTS: tuple[ArtifactDef, ...] = (
+    ArtifactDef("artifact01", "Талоны Ттка", "Особое действие: Знание -> 3 урона монстру в локации за 1 рассудок"),
     ArtifactDef("artifact02", "Шкатулка врат", "+1 кубик в Ином мире; при закрытии врат +1 улика", other_world_bonus=1, gate_closed_bonus_clue=True),
+    ArtifactDef("artifact03", "Флейта Внешних богов", "Особое действие: -2 здоровье и -2 рассудка -> победить всех монстров в локации"),
     ArtifactDef("artifact04", "Серебряный ключ", "Трата улик в тайнах требует на 1 улику меньше"),
     ArtifactDef("artifact05", "Рубин Р'льеха", "Особое действие: 1 доп. действие за 1 рассудок"),
     ArtifactDef("artifact06", "Бледная маска", "Контакт в локации без монстров", ignore_monsters=True),

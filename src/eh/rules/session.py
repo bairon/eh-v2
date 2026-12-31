@@ -181,13 +181,13 @@ def create_game(
     )
     first_mystery = mysteries.pop(0)
 
-    # Solo/Coop buffer for live-board normal difficulty (+3 Doom on normal, +5 on easy; hard = exact printed card doom)
+    # Solo/Coop buffer for live-board normal difficulty (+4 Doom on normal, +6 on easy; hard = exact printed card doom)
     if difficulty == "hard":
         max_doom = adef.base_doom
     elif difficulty == "easy":
-        max_doom = adef.base_doom + 5 + (1 if len(invs) >= 3 else 0)
+        max_doom = adef.base_doom + 6 + (1 if len(invs) >= 3 else 0)
     else:
-        max_doom = adef.base_doom + 3 + (1 if len(invs) >= 3 else 0)
+        max_doom = adef.base_doom + 4 + (1 if len(invs) >= 3 else 0)
 
     state = GameState(
         seed=seed,

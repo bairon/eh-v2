@@ -97,6 +97,10 @@ def _available_special_actions(ctx: GameCtx) -> list[tuple[str, str]]:
         out.append(("asset27", "Динамит (3 урона каждому монстру в локации, сбросить)"))
     if inv.has_asset("asset38") and "SPECIAL:asset38" not in st.used_actions:
         out.append(("asset38", "Святая вода (получить Благословение и сбросить)"))
+    if inv.has_artifact("artifact01") and "SPECIAL:artifact01" not in st.used_actions and inv.sanity > 1 and any(m.location == inv.location for m in st.monsters):
+        out.append(("artifact01", "Талоны Ттка (Знание -> -1 рассудок и 3 урона монстру в локации)"))
+    if inv.has_artifact("artifact03") and "SPECIAL:artifact03" not in st.used_actions and inv.hp > 2 and inv.sanity > 2 and any(m.location == inv.location for m in st.monsters):
+        out.append(("artifact03", "Флейта Внешних богов (-2 здоровье, -2 рассудка -> победить всех монстров в локации)"))
     if inv.has_artifact("artifact05") and "SPECIAL:artifact05" not in st.used_actions and inv.sanity > 1:
         out.append(("artifact05", "Рубин Р'льеха (-1 рассудок -> +1 дополнительное действие)"))
     if inv.has_artifact("artifact07") and "SPECIAL:artifact07" not in st.used_actions:
@@ -132,7 +136,9 @@ def _build_action_choice(ctx: GameCtx) -> AskChoice:
             else:
                 opts.append(ChoiceOption("MOVE", "Перемещение (только по билету)"))
         if "REST" not in st.used_actions and not monsters_here and not st.rest_forbidden:
-            hint = " (+1 здоровье, +1 рассудок"
+            hint = " (+1 здоровье, +1 рассудок, +1 фокус"
+            if inv.focus >= 1 and (inv.hp < inv.max_hp or inv.sanity < inv.max_sanity):
+                hint += ", можно потратить фокус на доп. лечение"
             if inv.has_asset("asset20"):
                 hint += ", +1 рассудок от Библии"
             if inv.has_asset("asset21"):
@@ -283,8 +289,31 @@ def _do_rest(ctx: GameCtx):
         return False
 
     hp_b, san_b = inv.hp, inv.sanity
-    yield from apply_health_delta(ctx, 1, "отдых")
-    yield from apply_sanity_delta(ctx, 1, "отдых")
+    extra_hp = 0
+    extra_san = 0
+    # Official Eldritch Horror Focus rule: during Rest, you may spend 1 Focus token to recover +1 additional Health or +1 additional Sanity
+    if inv.focus >= 1 and (inv.hp < inv.max_hp or inv.sanity < inv.max_sanity):
+        f_opts: list[ChoiceOption] = [ChoiceOption("SKIP", "Сохранить жетон фокуса (+1 здоровье, +1 рассудок)")]
+        if inv.hp < inv.max_hp:
+            f_opts.append(ChoiceOption("HP", f"Потратить 1 фокус: дополнительно +1 здоровье ({inv.hp}->{min(inv.max_hp, inv.hp + 2)})"))
+        if inv.sanity < inv.max_sanity:
+            f_opts.append(ChoiceOption("SANITY", f"Потратить 1 фокус: дополнительно +1 рассудок ({inv.sanity}->{min(inv.max_sanity, inv.sanity + 2)})"))
+        f_choice = yield AskChoice(
+            prompt_ru="Отдых: у вас есть жетон фокуса. Можете потратить его, чтобы восстановить дополнительно +1 здоровье или +1 рассудок.",
+            options=tuple(f_opts),
+            kind="rest_focus_choice",
+        )
+        if f_choice == "HP" and inv.focus >= 1:
+            inv.focus -= 1
+            extra_hp = 1
+            yield from note(ctx, f"Потрачен 1 жетон фокуса при отдыхе: дополнительно +1 здоровье (осталось фокуса: {inv.focus}).")
+        elif f_choice == "SANITY" and inv.focus >= 1:
+            inv.focus -= 1
+            extra_san = 1
+            yield from note(ctx, f"Потрачен 1 жетон фокуса при отдыхе: дополнительно +1 рассудок (осталось фокуса: {inv.focus}).")
+
+    yield from apply_health_delta(ctx, 1 + extra_hp, "отдых")
+    yield from apply_sanity_delta(ctx, 1 + extra_san, "отдых")
     yield from gain_focus(ctx, 1, "отдых")
     yield from emit(ctx, Rested(hp_before=hp_b, hp_after=inv.hp, max_hp=inv.max_hp, sanity_before=san_b, sanity_after=inv.sanity, max_sanity=inv.max_sanity, focus_after=inv.focus))
     if st.status != "ongoing":
@@ -584,6 +613,36 @@ def _do_special_action(ctx: GameCtx):
         st.used_actions.add("SPECIAL:asset38")
         yield from discard_asset(ctx, "asset38", "использована Святая вода")
         yield from gain_condition(ctx, "bless", "Святая вода")
+        return True
+    if key == "artifact01":  # Талоны Ттка: Знание -> -1 рассудок, 3 урона монстру в локации
+        st.used_actions.add("SPECIAL:artifact01")
+        res = yield from perform_skill_test(ctx, "lore", 0, purpose="Талоны Ттка (Знание)", context_tag="ttkah_halot")
+        if res.passed:
+            yield from apply_sanity_delta(ctx, -1, "Талоны Ттка")
+            mons_here = [m for m in st.monsters if m.location == inv.location]
+            if mons_here and st.status == "ongoing":
+                target = mons_here[0]
+                if len(mons_here) > 1:
+                    pm = yield AskChoice(
+                        prompt_ru="Талоны Ттка: выберите монстра в локации для 3 урона.",
+                        options=tuple(ChoiceOption(m.instance_id, ctx.monster_def(m.monster_id).name_ru) for m in mons_here),
+                        kind="ttkah_target",
+                    )
+                    target = next((m for m in mons_here if m.instance_id == pm), mons_here[0])
+                yield from damage_monster(ctx, target.instance_id, 3)
+        else:
+            yield from note(ctx, "Талоны Ттка: проверка Знания провалена.")
+        return True
+    if key == "artifact03":  # Флейта Внешних богов: -2 HP, -2 рассудка -> победить всех монстров в локации
+        st.used_actions.add("SPECIAL:artifact03")
+        yield from apply_health_delta(ctx, -2, "Флейта Внешних богов")
+        if st.status == "ongoing":
+            yield from apply_sanity_delta(ctx, -2, "Флейта Внешних богов")
+        if st.status == "ongoing":
+            mons_here = [m.instance_id for m in st.monsters if m.location == inv.location]
+            for mid in mons_here:
+                yield from damage_monster(ctx, mid, 10)
+            yield from note(ctx, f"Флейта Внешних богов: все монстры в локации ({len(mons_here)}) уничтожены!")
         return True
     if key == "artifact05":  # Рубин Р'льеха: -1 рассудок -> +1 доп. действие
         st.used_actions.add("SPECIAL:artifact05")

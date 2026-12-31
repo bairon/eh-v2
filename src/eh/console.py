@@ -114,9 +114,6 @@ def _prompt_human(ask, ctx: GameCtx, engine=None):
         if ask.clues_count > 0:
             for i in non_succ:
                 options.append((f"Перебросить кубик #{i + 1} (выпало {ask.rolls[i]}) - потратить 1 улику (улик: {ask.clues_count})", ("clue", i)))
-        if ask.focus_count > 0:
-            for i in non_succ:
-                options.append((f"Перебросить кубик #{i + 1} (выпало {ask.rolls[i]}) - потратить 1 фокус (фокус: {ask.focus_count})", ("focus", i)))
         options.append(("Принять результат проверки (продолжить)", "accept_fail"))
         for idx, (label, _) in enumerate(options, 1):
             print(f"  {idx}) {label}")
@@ -193,8 +190,8 @@ def _interactive_setup() -> tuple[tuple[str, ...], str, str]:
         print("Введите 1-4 номера или id сыщиков через запятую.")
 
     print("\nВыберите сложность:")
-    print("  1) лёгкая (+4 к пределу безысходности, старт +1 фокус)")
-    print("  2) обычная (+2 буфер безысходности)")
+    print("  1) лёгкая (+6 к пределу безысходности, старт +1 жетон фокуса)")
+    print("  2) обычная (+4 буфер безысходности)")
     print("  3) сложная (строго по карте Древнего)")
     diff = "normal"
     while True:

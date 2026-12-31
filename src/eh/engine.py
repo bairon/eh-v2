@@ -274,7 +274,6 @@ def perform_skill_test(
     purpose: str = "",
     needed: int = 1,
     allow_clue_reroll: bool = True,
-    allow_focus_reroll: bool = True,
     allow_free_reroll: bool = True,
     allow_cigarette_case: bool = True,
     extra_bonus: int = 0,
@@ -288,12 +287,12 @@ def perform_skill_test(
         success_faces=(5, 6),
         purpose=purpose or SKILL_RU.get(skill, skill),
         allow_clue_reroll=allow_clue_reroll,
-        allow_focus_reroll=allow_focus_reroll,
         allow_free_reroll=allow_free_reroll,
         allow_cigarette_case=allow_cigarette_case,
         bonus_dice=extra_bonus,
         context_tag=context_tag,
         other_world=other_world,
+        bonus_sources=[f"бонус (+{extra_bonus})"] if extra_bonus != 0 else [],
     )
     before = ctx.bus.apply_modifiers(ctx, before)
     pool = before.dice_pool
@@ -345,9 +344,27 @@ def perform_skill_test(
         if not rolls:
             return False
         can_clue = before.allow_clue_reroll and bool(ctx.inv.clues)
-        can_focus = before.allow_focus_reroll and ctx.inv.focus > 0
         can_free = free_reroll_source_now() is not None
-        return can_clue or can_focus or can_free or can_cig_now()
+        return can_clue or can_free or can_cig_now()
+
+    bonus_sources = list(before.bonus_sources)
+    if modifier != 0:
+        sign = "+" if modifier > 0 else ""
+        bonus_sources.insert(0, f"модификатор ({sign}{modifier})")
+    cond_notes: list[str] = []
+    if faces == (4, 5, 6):
+        cond_notes.append("Благословение: успех 4-6")
+    elif faces == (6,):
+        cond_notes.append("Проклятие: успех только 6")
+    if has_double_sixes and faces == (5, 6):
+        cond_notes.append("6 = 2 успеха")
+    base_sk_val = ctx.inv.skills.get(skill, 1)
+    base_sk_imp = ctx.inv.skill_bonuses.get(skill, 0)
+    base_sk_str = f"{SKILL_RU.get(skill, skill)} {base_sk_val}" + (f" (+{base_sk_imp})" if base_sk_imp else "")
+    parts = [base_sk_str] + bonus_sources
+    dice_breakdown = " + ".join(parts) + f" = {pool} куб."
+    if cond_notes:
+        dice_breakdown += " [" + "; ".join(cond_notes) + "]"
 
     rolled_ev = SkillTestRolled(
         skill=skill,
@@ -359,6 +376,7 @@ def perform_skill_test(
         passed=passed,
         success_faces=faces,
         can_reroll=can_reroll_now(),
+        dice_breakdown_ru=dice_breakdown,
     )
     yield from emit(ctx, rolled_ev)
 
@@ -374,17 +392,17 @@ def perform_skill_test(
         ask = AskDieReroll(
             prompt_ru=(
                 f"Проверка ({before.purpose}): броски {rolls}, успехов {successes} (нужно {needed}). "
-                f"Улик: {len(ctx.inv.clues)}, фокус: {ctx.inv.focus}{extra_s}. Перебросить кубик?"
+                f"Улик: {len(ctx.inv.clues)}{extra_s}. Перебросить кубик?"
             ),
             skill=skill,
             purpose=before.purpose,
             rolls=tuple(rolls),
             success_faces=faces,
             clues_count=len(ctx.inv.clues) if before.allow_clue_reroll else 0,
-            focus_count=ctx.inv.focus if before.allow_focus_reroll else 0,
             needed=needed,
             free_reroll_source=free_src,
             can_cigarette_case=cig_ok,
+            dice_breakdown_ru=dice_breakdown,
         )
         reply = yield ask
         if reply == "accept_fail" or reply is None:
@@ -445,28 +463,6 @@ def perform_skill_test(
                     new_value=new_val,
                     cost_type="clue",
                     clue_id=spent_id,
-                    rolls_after=tuple(rolls),
-                    successes_after=successes,
-                ),
-            )
-        elif cost_type == "focus" and before.allow_focus_reroll and ctx.inv.focus > 0:
-            ctx.inv.focus -= 1
-            old_val = rolls[die_idx]
-            new_val = roll_die(ctx)
-            rolls[die_idx] = new_val
-            rerolls_count += 1
-            successes = count_succ(rolls)
-            passed = successes >= needed
-            yield from emit(
-                ctx,
-                DieRerolled(
-                    skill=skill,
-                    purpose=before.purpose,
-                    die_index=die_idx,
-                    old_value=old_val,
-                    new_value=new_val,
-                    cost_type="focus",
-                    clue_id=None,
                     rolls_after=tuple(rolls),
                     successes_after=successes,
                 ),
@@ -596,8 +592,10 @@ def gain_clue(ctx: GameCtx, source: str, clue_id: str | None = None) -> Generato
 def gain_focus(ctx: GameCtx, delta: int, source: str) -> GeneratorStep:
     if delta <= 0:
         return
-    ctx.inv.focus += delta
-    yield from emit(ctx, FocusGained(delta=delta, source=source))
+    old = ctx.inv.focus
+    ctx.inv.focus = min(1, old + delta)
+    if ctx.inv.focus > old:
+        yield from emit(ctx, FocusGained(delta=ctx.inv.focus - old, source=source))
 
 
 def gain_asset(ctx: GameCtx, asset_id: str, source: str) -> GeneratorStep:
@@ -605,7 +603,12 @@ def gain_asset(ctx: GameCtx, asset_id: str, source: str) -> GeneratorStep:
         ctx.inv.assets.append(asset_id)
         yield from emit(ctx, AssetGained(asset_id=asset_id, name_ru=ctx.asset_def(asset_id).name_ru, source=source))
         # Immediate Service Assets (assets.properties: immediate=)
-        if asset_id == "asset05":  # Частная клиника: полное восстановление здоровья и рассудка
+        if asset_id == "asset04":  # Карантинная служба: все монстры в текущей локации теряют 4 здоровья
+            mons_here = [m.instance_id for m in ctx.state.monsters if m.location == ctx.inv.location]
+            for mid in mons_here:
+                yield from damage_monster(ctx, mid, 4)
+            yield from note(ctx, f"Карантинная служба (asset04): все монстры в локации ({len(mons_here)}) получили 4 урона.")
+        elif asset_id == "asset05":  # Частная клиника: полное восстановление здоровья и рассудка
             ctx.inv.hp = ctx.inv.max_hp
             ctx.inv.sanity = ctx.inv.max_sanity
             yield from emit(ctx, HealthChanged(ctx.inv.hp, ctx.inv.hp, ctx.inv.max_hp, "Частная клиника"))
@@ -618,6 +621,21 @@ def gain_asset(ctx: GameCtx, asset_id: str, source: str) -> GeneratorStep:
         elif asset_id == "asset18":  # Убежище: сбросить 1 состояние
             if ctx.inv.conditions:
                 yield from discard_condition(ctx, ctx.inv.conditions[0], "Убежище")
+        elif asset_id == "asset19":  # Чартерский рейс: бесплатный перелёт в выбранную локацию
+            loc_ids = [lid for lid in ctx.catalog.locations if lid != ctx.inv.location]
+            if loc_ids:
+                from .choices import AskChoice, ChoiceOption
+                from .events import Moved
+                dest = yield AskChoice(
+                    prompt_ru="Чартерский рейс (asset19): выберите любую локацию мира для бесплатного перелёта.",
+                    options=tuple(ChoiceOption(lid, ctx.loc_name(lid)) for lid in loc_ids),
+                    kind="charter_flight",
+                )
+                if dest in ctx.catalog.locations and dest != ctx.inv.location:
+                    old_loc = ctx.inv.location
+                    ctx.inv.location = dest
+                    ctx.state.free_move_used_this_turn = True
+                    yield from emit(ctx, Moved(from_location=old_loc, to_location=dest, route_type="charter_flight", spent_ticket=None))
 
 
 def discard_asset(ctx: GameCtx, asset_id: str, reason: str) -> GeneratorStep:

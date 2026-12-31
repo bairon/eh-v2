@@ -1,6 +1,6 @@
 from __future__ import annotations
 
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from typing import Any
 
 
@@ -129,12 +129,18 @@ class BeforeSkillTest:
     success_faces: tuple[int, ...]
     purpose: str
     allow_clue_reroll: bool = True
-    allow_focus_reroll: bool = True
     allow_free_reroll: bool = True
     allow_cigarette_case: bool = True
     bonus_dice: int = 0
     context_tag: str = ""
     other_world: bool = False
+    bonus_sources: list[str] = field(default_factory=list)
+
+    def add_bonus(self, amount: int, source_ru: str) -> None:
+        if amount != 0:
+            self.bonus_dice += amount
+            sign = "+" if amount > 0 else ""
+            self.bonus_sources.append(f"{source_ru} ({sign}{amount})")
 
     @property
     def dice_pool(self) -> int:
@@ -152,6 +158,7 @@ class SkillTestRolled:
     passed: bool
     success_faces: tuple[int, ...]
     can_reroll: bool
+    dice_breakdown_ru: str = ""
 
 
 @dataclass(frozen=True)
@@ -161,7 +168,7 @@ class DieRerolled:
     die_index: int
     old_value: int
     new_value: int
-    cost_type: str  # "clue" | "focus"
+    cost_type: str  # "clue"
     clue_id: str | None
     rolls_after: tuple[int, ...]
     successes_after: int

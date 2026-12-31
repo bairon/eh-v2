@@ -156,6 +156,7 @@ def run_mythos_phase(ctx: GameCtx, *, forced_card_id: str | None = None):
     yield from emit(ctx, MythosCardDrawn(card_id=card_id, name_ru=card["name_ru"], stage=actual_stage))
 
     # 1. Omen advance (or player pick on yellow_11)
+    summaries: list[str] = []
     if card.get("event") == "pick_omen":
         opts = [ChoiceOption("KEEP", f"Оставить текущее ({OMEN_RU[st.omen]})")] + [
             ChoiceOption(str(i), f"Поставить {OMEN_RU[sym]} (поз. {i + 1})") for i, sym in enumerate(OMEN_TRACK)
@@ -164,6 +165,7 @@ def run_mythos_phase(ctx: GameCtx, *, forced_card_id: str | None = None):
         if picked != "KEEP" and picked.isdigit():
             st.omen_index = int(picked) % len(OMEN_TRACK)
             yield from note(ctx, f"Знамение установлено на {OMEN_RU[st.omen]}.")
+            summaries.append(f"знамение установлено на {OMEN_RU[st.omen]}")
         else:
             yield from advance_omen_track(ctx)
     else:
@@ -194,7 +196,6 @@ def run_mythos_phase(ctx: GameCtx, *, forced_card_id: str | None = None):
         yield from spawn_clue_on_board(ctx, loc)
 
     # 5. Text events & Rumors
-    summaries: list[str] = []
     ev_kind = card.get("event", "")
     if ev_kind == "reduce_doom_1":
         if st.doom > 0:

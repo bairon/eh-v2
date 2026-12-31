@@ -18,7 +18,7 @@
     </div>
     <div class="topbar-actions">
       <button class="btn btn-ghost" id="btnMap" type="button">Карта</button>
-      <button class="btn btn-ghost" id="btnSaves" type="button">Сейвы</button>
+      <button class="btn btn-ghost" id="btnSaves" type="button">Сейвы / Логи</button>
       <button class="btn btn-gold" id="btnNewGame" type="button">Новая партия</button>
     </div>
   </header>
@@ -113,19 +113,40 @@
     </div>
   </div>
 
-  <!-- MODAL: Save / Load -->
+  <!-- MODAL: Save / Load & Game Logs -->
   <div class="modal hidden" id="saveModal" role="dialog" aria-modal="true">
-    <div class="modal-sheet">
+    <div class="modal-sheet modal-wide">
       <div class="modal-head">
-        <h2>Сохранения</h2>
+        <h2>Сейвы и логи партий</h2>
         <button class="btn btn-ghost btn-sm" data-close="saveModal" type="button">Закрыть</button>
       </div>
-      <div class="save-new-row">
-        <input id="saveNameInput" type="text" placeholder="Название слота (например: before_boss)" value="quick">
-        <button class="btn btn-gold" id="btnDoSave" type="button">Сохранить</button>
+      <div class="seg-tabs" id="saveTabs">
+        <button class="seg-btn active" data-save-tab="saves" type="button">Сохранения</button>
+        <button class="seg-btn" data-save-tab="logs" type="button">Логи прошлых партий</button>
       </div>
-      <h3>Загрузить партию</h3>
-      <div class="save-list" id="saveList"></div>
+
+      <div id="tabSavesPane">
+        <div class="save-new-row">
+          <input id="saveNameInput" type="text" placeholder="Название слота (например: before_boss)" value="quick">
+          <button class="btn btn-gold" id="btnDoSave" type="button">Сохранить</button>
+        </div>
+        <h3>Загрузить партию</h3>
+        <div class="save-list" id="saveList"></div>
+      </div>
+
+      <div id="tabLogsPane" class="hidden">
+        <div id="logsListView">
+          <p class="muted small">Все партии автоматически записываются в папку <code>logs/</code> с проверкой правил движка.</p>
+          <div class="save-list" id="logsList"></div>
+        </div>
+        <div id="logsDetailView" class="hidden">
+          <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;margin-bottom:8px">
+            <button class="btn btn-ghost btn-sm" id="btnBackToLogs" type="button">Назад к списку логов</button>
+            <span class="muted small" id="logDetailName"></span>
+          </div>
+          <pre class="log-pre" id="logDetailText"></pre>
+        </div>
+      </div>
     </div>
   </div>
 

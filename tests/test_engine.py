@@ -8,7 +8,7 @@ import unittest
 sys.path.insert(0, os.path.join(os.path.dirname(__file__), "..", "src"))
 
 from eh.choices import AskChoice, AskYesNo, ChoiceOption
-from eh.data.board import BOARD_LOCATIONS, LOCATIONS_BY_ID
+from eh.data.board import BOARD_LOCATIONS, GATE_SPAWN_LOCATIONS, LOCATIONS_BY_ID, PORTAL_OMEN_BY_LOCATION
 from eh.data.investigators import INVESTIGATORS
 from eh.engine import EventBus, GameCatalog, GameCtx, GameEngine, emit
 from eh.events import BeforeSkillTest, NoteEvent
@@ -128,6 +128,43 @@ class TestEngineCore(unittest.TestCase):
         # Every single board location name appears on the map
         for loc in BOARD_LOCATIONS:
             self.assertIn(loc.name_ru, txt, f"Location {loc.name_ru} missing from map")
+
+    def test_gates_only_ever_open_in_the_nine_named_portal_cities(self) -> None:
+        from eh.bot import SoloBot
+        from eh.rules.mythos import _open_random_gate
+        from eh.rules.session import create_event_bus
+        from eh.model import Gate
+
+        expected_cities = {"sydney", "buenosaires", "london", "shanghai", "arkham", "sanfrancisco", "tokyo", "istanbul", "rome"}
+        self.assertEqual(expected_cities, set(GATE_SPAWN_LOCATIONS))
+        self.assertEqual(expected_cities, set(PORTAL_OMEN_BY_LOCATION.keys()))
+        for cid in GATE_SPAWN_LOCATIONS:
+            self.assertEqual("city", LOCATIONS_BY_ID[cid].space, f"Gate location {cid} must be a named city")
+
+        # Run 30 full solo games and assert NO gate EVER opens outside the 9 named cities (never location02!)
+        for seed in range(1, 31):
+            eng = create_solo_game(seed=seed, investigator_id="akachi")
+            bot = SoloBot(seed=seed + 1000)
+            ask = eng.start()
+            for _ in range(400):
+                if ask is None or eng.finished:
+                    break
+                ask = eng.answer(bot.decide(ask, eng.state))
+            for ev in eng.ctx.events:
+                if type(ev).__name__ == "GateOpened":
+                    self.assertIn(ev.location, expected_cities, f"Gate opened outside 9 portal cities: {ev.location}")
+                    self.assertEqual(PORTAL_OMEN_BY_LOCATION[ev.location], ev.omen)
+
+        # When all 9 portal cities are already occupied, opening another gate increases Doom by +1 instead of spawning in location02
+        eng_full = create_solo_game(seed=1, investigator_id="akachi")
+        eng_full.start()
+        eng_full.state.gates = [Gate(loc, PORTAL_OMEN_BY_LOCATION[loc]) for loc in GATE_SPAWN_LOCATIONS]
+        eng_full.state.monsters.clear()
+        doom_before = eng_full.state.doom
+        eng_full2 = GameEngine(eng_full.ctx, _open_random_gate(eng_full.ctx, spawn_m=True))
+        eng_full2.start()
+        self.assertEqual(doom_before + 1, eng_full.state.doom, "Full 9 portal cities must add +1 doom per EH rules")
+        self.assertEqual(expected_cities, {g.location for g in eng_full.state.gates})
 
     def test_multi_investigator_setup_and_json_save_load_roundtrip(self) -> None:
         import tempfile

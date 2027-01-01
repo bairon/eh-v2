@@ -60,9 +60,17 @@ CITY_IDS: tuple[str, ...] = tuple(loc.id for loc in BOARD_LOCATIONS if loc.space
 SEA_IDS: tuple[str, ...] = tuple(loc.id for loc in BOARD_LOCATIONS if loc.space == "sea")
 WILD_IDS: tuple[str, ...] = tuple(loc.id for loc in BOARD_LOCATIONS if loc.space == "wild")
 EXPEDITION_LOCATIONS: tuple[str, ...] = ("tunguska", "amazon", "himalayas", "pyramids")
+# Official Eldritch Horror core game board has exactly 9 printed portal spaces, all in named cities (portals.properties)
 GATE_SPAWN_LOCATIONS: tuple[str, ...] = (
-    "arkham", "sanfrancisco", "tokyo", "sydney", "london", "rome", "istanbul", "buenosaires",
-    "shanghai", "location02", "location08", "location04", "location10", "tunguska", "antarctica",
+    "sydney",
+    "buenosaires",
+    "london",
+    "shanghai",
+    "arkham",
+    "sanfrancisco",
+    "tokyo",
+    "istanbul",
+    "rome",
 )
 PORTAL_OMEN_BY_LOCATION: dict[str, str] = {
     "sydney": "red",
@@ -74,10 +82,4 @@ PORTAL_OMEN_BY_LOCATION: dict[str, str] = {
     "tokyo": "blue",
     "istanbul": "green",
     "rome": "red",
-    "location02": "blue",
-    "location08": "green",
-    "location04": "red",
-    "location10": "green",
-    "tunguska": "green",
-    "antarctica": "blue",
 }

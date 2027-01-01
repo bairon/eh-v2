@@ -418,7 +418,10 @@ def _open_random_gate(ctx: GameCtx, *, spawn_m: bool = True):
     existing = {g.location for g in st.gates}
     candidates = [loc for loc in GATE_SPAWN_LOCATIONS if loc not in existing]
     if not candidates:
-        candidates = list(GATE_SPAWN_LOCATIONS)
+        # Official Eldritch Horror rule: if no unused portal spaces remain, increase Doom by 1
+        yield from apply_doom_delta(ctx, 1, "нет свободных делений врат на поле")
+        yield from note(ctx, "Все 9 городских делений врат уже заняты — безысходность +1.")
+        return
     loc = ctx.rng.choice(candidates)
     gate_omen = PORTAL_OMEN_BY_LOCATION.get(loc, st.omen)
     yield from open_gate(ctx, loc, gate_omen)

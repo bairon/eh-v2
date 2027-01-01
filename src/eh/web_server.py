@@ -10,7 +10,7 @@ from typing import Any
 from urllib.parse import parse_qs, urlparse
 
 from .game_logger import default_log_dir
-from .web_api import GameSession, catalog_payload
+from .web_api import GameSession, catalog_payload, full_cards_catalog
 
 STATIC_DIR = Path(__file__).parent / "static"
 
@@ -87,6 +87,9 @@ class EhRequestHandler(BaseHTTPRequestHandler):
         try:
             if path == "/api/catalog":
                 self._send_json({"ok": True, "catalog": catalog_payload()})
+                return
+            if path == "/api/cards":
+                self._send_json({"ok": True, "cards": full_cards_catalog()})
                 return
             if path == "/api/state":
                 st = self.server.session.ensure_game()

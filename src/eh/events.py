@@ -342,6 +342,15 @@ class ConditionReckoned:
 
 
 @dataclass(frozen=True)
+class ConditionRecoveryChecked:
+    condition_id: str
+    die: int
+    needed: str
+    passed: bool
+    context: str  # "отдых" | "особое действие"
+
+
+@dataclass(frozen=True)
 class MythosCardDrawn:
     card_id: str
     name_ru: str

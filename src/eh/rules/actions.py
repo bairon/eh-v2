@@ -25,6 +25,7 @@ from ..events import (
     ActionPhaseStarted,
     ActionsSkipped,
     AssetAcquired,
+    ConditionReckoned,
     ItemsTraded,
     Moved,
     Rested,
@@ -525,16 +526,18 @@ def _do_special_action(ctx: GameCtx):
         res = yield from perform_skill_test(ctx, "influence", 0, purpose="Особое действие: сбросить Заключение", context_tag="discard_detained")
         if res.passed:
             yield from discard_condition(ctx, "detained", "особое действие")
+            yield from emit(ctx, ConditionReckoned("detained", "проверка Влияния пройдена — Заключение сброшено."))
         else:
-            yield from note(ctx, "Проверка Влияния провалена — Заключение остаётся.")
+            yield from emit(ctx, ConditionReckoned("detained", "проверка Влияния провалена — Заключение остаётся."))
         st.used_actions.add("SPECIAL:detained")
         return True
     if key == "debt":
         res = yield from perform_skill_test(ctx, "influence", 0, purpose="Особое действие: сбросить Долг", context_tag="discard_debt")
         if res.passed:
             yield from discard_condition(ctx, "debt", "особое действие")
+            yield from emit(ctx, ConditionReckoned("debt", "проверка Влияния пройдена — Долг сброшен."))
         else:
-            yield from note(ctx, "Проверка Влияния провалена — Долг остаётся.")
+            yield from emit(ctx, ConditionReckoned("debt", "проверка Влияния провалена — Долг остаётся."))
         st.used_actions.add("SPECIAL:debt")
         return True
     if key == "diana_expel":

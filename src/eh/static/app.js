@@ -1,9 +1,11 @@
 (() => {
   const state = {
     catalog: null,
+    cards: null,
     game: null,
     map: null,
     fullLog: [],
+    recentVisualEvents: [],
     logNewestFirst: true,
     rerollMode: null, // "free" | "clue"
     mapFilter: "all",
@@ -40,6 +42,84 @@
     toastTimer = setTimeout(() => el.classList.add("hidden"), 2600);
   }
 
+  let liveOverlayTimer = null;
+  function hideLiveOverlay() {
+    const ov = $("liveEventOverlay");
+    if (ov) ov.classList.add("hidden");
+    clearTimeout(liveOverlayTimer);
+  }
+
+  function showLiveEventOverlay(batchEvs) {
+    const ov = $("liveEventOverlay");
+    if (!ov || !Array.isArray(batchEvs) || !batchEvs.length) return;
+    const priority = {
+      mythos_card: 100,
+      awakened: 95,
+      spell_card: 90,
+      condition_card: 85,
+      artifact_gained: 80,
+      health: 75,
+      sanity: 72,
+      asset_gained: 70,
+      condition_check: 65,
+      condition_discarded: 62,
+      condition_reckoned: 60,
+      spell_gained: 58,
+      game_ended: 95,
+    };
+    const notable = batchEvs.filter((e) => {
+      if (priority[e.kind]) return true;
+      return false;
+    });
+    if (!notable.length) return;
+    // Pick highest-priority event as hero
+    let hero = notable[0];
+    for (const ev of notable) {
+      if ((priority[ev.kind] || 0) > (priority[hero.kind] || 0)) hero = ev;
+    }
+    let themeCls = "ov-good";
+    if (hero.kind === "mythos_card") themeCls = `ov-mythos-${hero.mythos_color || "yellow"}`;
+    else if (hero.kind === "spell_card" || hero.kind === "spell_gained") themeCls = "ov-spell";
+    else if (hero.theme === "bad") themeCls = "ov-bad";
+    else if (hero.theme === "warn") themeCls = "ov-warn";
+    else if (hero.theme === "good") themeCls = "ov-good";
+
+    let detailTxt = hero.detail_ru || "";
+    if (hero.kind === "mythos_card") {
+      const cDef = state.cards && state.cards.mythos && state.cards.mythos[hero.card_id];
+      const fxs = (hero.effects_ru && hero.effects_ru.length) ? hero.effects_ru : (cDef && cDef.effects_ru ? cDef.effects_ru : []);
+      detailTxt = fxs.length ? fxs.join(" ") : hero.detail_ru;
+    } else if (hero.card_type && hero.card_id && state.cards && state.cards[hero.card_type] && state.cards[hero.card_type][hero.card_id]) {
+      const cd = state.cards[hero.card_type][hero.card_id];
+      if (cd.description_ru) detailTxt = `${detailTxt} — ${cd.description_ru}`;
+    }
+
+    const others = notable.filter((x) => x !== hero).map((x) => x.title_ru);
+    const moreHtml = others.length ? `<div class="ov-more">Также: ${esc(others.join(" · "))}</div>` : "";
+    const clickAttr = (hero.card_type && hero.card_id)
+      ? `data-card-type="${esc(hero.card_type)}" data-card-id="${esc(hero.card_id)}"`
+      : "";
+    const footHtml = clickAttr ? `<div class="ov-foot">Нажмите, чтобы открыть полную карточку</div>` : "";
+
+    ov.className = `live-event-overlay ${themeCls}`;
+    ov.innerHTML = `
+      <div class="ov-head">
+        <span>${esc(hero.icon || "СОБЫТИЕ")} · СЕЙЧАС НА ЭКРАНЕ</span>
+        <button class="ov-close" id="ovCloseBtn" type="button" aria-label="Закрыть">×</button>
+      </div>
+      <div class="${clickAttr ? "clickable-card" : ""}" ${clickAttr}>
+        <div class="ov-title">${esc(hero.title_ru)}</div>
+        ${detailTxt ? `<div class="ov-detail">${esc(detailTxt)}</div>` : ""}
+      </div>
+      ${moreHtml}
+      ${footHtml}
+    `;
+    if ($("ovCloseBtn")) $("ovCloseBtn").addEventListener("click", hideLiveOverlay);
+    bindCardInspectors(ov);
+    clearTimeout(liveOverlayTimer);
+    liveOverlayTimer = setTimeout(hideLiveOverlay, 4800);
+  }
+
   function appendLogLines(lines, reset = false) {
     if (reset) state.fullLog = [];
     if (Array.isArray(lines) && lines.length) {
@@ -48,10 +128,24 @@
     }
   }
 
+  function appendVisualEvents(evs, reset = false) {
+    if (reset) {
+      state.recentVisualEvents = [];
+      hideLiveOverlay();
+    }
+    if (Array.isArray(evs) && evs.length) {
+      const tagged = evs.map((e, idx) => ({ ...e, _fresh: !reset && idx >= evs.length - 4 }));
+      // Newest events at the very front
+      state.recentVisualEvents = [...tagged.reverse(), ...state.recentVisualEvents].slice(0, 16);
+      if (!reset) showLiveEventOverlay(evs);
+    }
+  }
+
   async function refreshState(resetLog = false) {
     const data = await api("/api/state");
     state.game = data.game;
     appendLogLines(data.game.new_log, resetLog);
+    appendVisualEvents(data.game.new_visual_events, resetLog);
     if (!$("mapModal").classList.contains("hidden")) {
       await refreshMap();
     }
@@ -76,6 +170,7 @@
       state.rerollMode = null;
       state.game = data.game;
       appendLogLines(data.game.new_log);
+      appendVisualEvents(data.game.new_visual_events);
       renderAll();
     } catch (e) {
       showToast(e.message);
@@ -88,6 +183,7 @@
       state.rerollMode = null;
       state.game = data.game;
       appendLogLines(data.game.new_log);
+      appendVisualEvents(data.game.new_visual_events);
       renderAll();
     } catch (e) {
       showToast(e.message);
@@ -96,11 +192,13 @@
 
   function renderAll() {
     if (!state.game) return;
+    hideCardTooltip();
     renderHud();
     renderDoomPanel();
     renderBoardStrip();
     renderInvestigators();
     renderActionPanel();
+    renderEventFeed();
     renderLog();
   }
 
@@ -121,7 +219,7 @@
     const ancExtra = g.ancient_id === "cthulhu" ? `<span>Жетоны Древнего: <strong>${g.elder_tokens_on_ancient}</strong></span>` : "";
     $("doomPanel").innerHTML = `
       <div class="doom-top">
-        <div class="doom-title">Древний: ${esc(g.ancient_name_ru)}</div>
+        <div class="doom-title clickable-card" data-card-type="ancients" data-card-id="${esc(g.ancient_id)}">Древний: ${esc(g.ancient_name_ru)} <span class="muted small">[карточка]</span></div>
         <div class="doom-num">Безысходность ${g.doom} / ${g.max_doom}</div>
       </div>
       <div class="doom-track"><div class="doom-fill" style="width:${pct}%"></div></div>
@@ -133,6 +231,7 @@
         <span>Монстры: <strong>${g.monsters.length} / ${g.monster_limit}</strong></span>
       </div>
     `;
+    bindCardInspectors($("doomPanel"));
   }
 
   function renderBoardStrip() {
@@ -151,7 +250,7 @@
       mystHtml = `
         <div class="mystery-card">
           <div class="myst-head">
-            <div><strong>Активная тайна:</strong> ${esc(m.title_ru)} <span class="muted">(${esc(m.id)})</span></div>
+            <div class="clickable-card" data-card-type="mystery" data-card-id="${esc(m.id)}"><strong>Активная тайна:</strong> ${esc(m.title_ru)} <span class="muted">(${esc(m.id)})</span></div>
             ${progTag}
           </div>
           ${m.token_location_ru ? `<div>Целевая локация: <strong>${esc(m.token_location_ru)}</strong></div>` : ""}
@@ -183,7 +282,7 @@
       rumorHtml = `
         <div class="rumor-alert ${r.gate_close_forbidden ? "danger" : ""}">
           <div class="rumor-head">
-            <div><strong>Слух: ${esc(r.name_ru)}</strong> <span class="muted">(${esc(r.id)}, осталось жетонов Древних: <strong>${r.tokens}</strong>)</span></div>
+            <div class="clickable-card" data-card-type="rumor" data-card-id="${esc(r.id)}"><strong>Слух: ${esc(r.name_ru)}</strong> <span class="muted">(${esc(r.id)}, осталось жетонов Древних: <strong>${r.tokens}</strong>)</span></div>
             ${gateBanTag}
           </div>
           ${r.location_ru ? `<div>Локация слуха: <strong>${esc(r.location_ru)}</strong></div>` : ""}
@@ -201,7 +300,7 @@
       : `<span class="muted">Открытых врат нет</span>`;
 
     const monsHtml = g.monsters.length
-      ? `<span>Монстры: ${g.monsters.map((x) => `${esc(x.name_ru)} (${esc(x.location_ru)}, ст.${x.toughness_left})`).join(", ")}</span>`
+      ? `<span>Монстры: ${g.monsters.map((x) => `<span class="clickable-card" data-card-type="monsters" data-card-id="${esc(x.monster_id)}">${esc(x.name_ru)}</span> (${esc(x.location_ru)}, ст.${x.toughness_left})`).join(", ")}</span>`
       : `<span class="muted">Монстров на поле нет</span>`;
 
     $("boardStrip").innerHTML = `
@@ -214,6 +313,7 @@
         <span>Экспедиция: <strong>${esc(g.expedition_location_ru)}</strong></span>
       </div>
     `;
+    bindCardInspectors($("boardStrip"));
     if ($("btnShowRumorOnMap")) {
       $("btnShowRumorOnMap").addEventListener("click", () => {
         openMapModal($("btnShowRumorOnMap").dataset.rumorLoc);
@@ -246,19 +346,46 @@
       }).join("");
 
       const chips = [];
-      chips.push(`<span class="chip chip-clue">Улики: ${inv.clues.length}${inv.clues.length ? ` (${esc(inv.clues.join(", "))})` : ""}</span>`);
-      chips.push(`<span class="chip chip-focus">Фокус: ${inv.focus} (отдых)</span>`);
+      chips.push(`<span class="chip chip-clue clickable-card" data-card-type="rule" data-card-id="clues">Улики: ${inv.clues.length}${inv.clues.length ? ` (${esc(inv.clues.join(", "))})` : ""}</span>`);
+      chips.push(`<span class="chip chip-focus clickable-card" data-card-type="rule" data-card-id="focus">Фокус: ${inv.focus} (отдых)</span>`);
       if (inv.tickets.length) chips.push(`<span class="chip">Билеты: ${inv.tickets.map((t) => (t === "train" ? "поезд" : "корабль")).join(", ")}</span>`);
-      inv.conditions.forEach((c) => chips.push(`<span class="chip chip-${esc(c.kind)}" title="${esc(c.id)}">${esc(c.name_ru)}</span>`));
-      inv.assets.forEach((a) => chips.push(`<span class="chip chip-asset" title="${esc(a.desc_ru)}">${esc(a.name_ru)}</span>`));
-      inv.artifacts.forEach((a) => chips.push(`<span class="chip chip-artifact" title="${esc(a.desc_ru)}">${esc(a.name_ru)}</span>`));
-      inv.spells.forEach((sp) => chips.push(`<span class="chip chip-spell ${sp.used ? "used" : ""}" title="${esc(sp.desc_ru)}">${esc(sp.name_ru)}${sp.used ? " (исп.)" : ""}</span>`));
+
+      const condMap = new Map();
+      inv.conditions.forEach((c) => {
+        const key = `${c.id}|${c.kind}`;
+        if (!condMap.has(key)) condMap.set(key, { id: c.id, name_ru: c.name_ru, kind: c.kind, count: 0 });
+        condMap.get(key).count += 1;
+      });
+      condMap.forEach((c) => {
+        const cnt = c.count > 1 ? ` ×${c.count}` : "";
+        chips.push(`<span class="chip chip-${esc(c.kind)} clickable-card" data-card-type="conditions" data-card-id="${esc(c.id)}">${esc(c.name_ru)}${cnt}</span>`);
+      });
+
+      const pushGrouped = (items, cls, cardType, showUsed = false) => {
+        const map = new Map();
+        items.forEach((it) => {
+          const usedKey = showUsed && it.used ? "1" : "0";
+          const key = `${it.name_ru}|${usedKey}`;
+          if (!map.has(key)) map.set(key, { name_ru: it.name_ru, ids: [], used: !!it.used });
+          map.get(key).ids.push(it.id);
+        });
+        map.forEach((grp) => {
+          const cnt = grp.ids.length > 1 ? ` ×${grp.ids.length}` : "";
+          const usedTxt = grp.used ? " (исп.)" : "";
+          const usedCls = grp.used ? " used" : "";
+          const copiesAttr = grp.ids.length > 1 ? `data-card-copies="${esc(grp.ids.join(","))}"` : "";
+          chips.push(`<span class="chip ${cls}${usedCls} clickable-card" data-card-type="${cardType}" data-card-id="${esc(grp.ids[0])}" ${copiesAttr}>${esc(grp.name_ru)}${cnt}${usedTxt}</span>`);
+        });
+      };
+      pushGrouped(inv.assets, "chip-asset", "assets", false);
+      pushGrouped(inv.artifacts, "chip-artifact", "artifacts", false);
+      pushGrouped(inv.spells, "chip-spell", "spells", true);
 
       return `
         <article class="inv-card ${inv.is_active && !g.finished ? "active-inv" : ""}">
           <div class="inv-head">
             <div>
-              <div class="inv-name">${esc(inv.name_ru)}</div>
+              <div class="inv-name clickable-card" data-card-type="investigators" data-card-id="${esc(inv.id)}">${esc(inv.name_ru)}</div>
               <div class="inv-title">${esc(inv.title_ru)} ${badges.join(" ")}</div>
             </div>
             <div class="inv-loc">${esc(inv.location_ru)}</div>
@@ -278,6 +405,7 @@
         </article>
       `;
     }).join("");
+    bindCardInspectors(grid);
   }
 
   function optionTag(opt) {
@@ -444,11 +572,70 @@
     }
   }
 
+  function renderEventFeed() {
+    const feed = $("eventFeed");
+    const hint = $("feedHint");
+    if (!feed) return;
+    const evs = state.recentVisualEvents || [];
+    if (!evs.length) {
+      hint.textContent = "";
+      feed.innerHTML = `<div class="muted small" style="padding:4px 2px">Здесь будут появляться разыгранные карты Мифа и заклинаний, изменения здоровья, рассудка, состояния и другие события сыщика.</div>`;
+      return;
+    }
+    hint.textContent = "нажмите на карту";
+    feed.innerHTML = evs.slice(0, 12).map((ev) => {
+      const freshCls = ev._fresh ? " ev-new" : "";
+      if (ev.kind === "mythos_card") {
+        const mcol = ev.mythos_color || "yellow";
+        const cardDef = state.cards && state.cards.mythos && state.cards.mythos[ev.card_id];
+        let fxLines = [];
+        if (ev.effects_ru && ev.effects_ru.length) fxLines = ev.effects_ru;
+        else if (cardDef && cardDef.effects_ru && cardDef.effects_ru.length) fxLines = cardDef.effects_ru;
+        const fxHtml = fxLines.length ? `<div class="ev-mythos-fx">${esc(fxLines.join(" "))}</div>` : "";
+        return `<div class="ev-mythos-card mythos-${esc(mcol)}${freshCls}" data-card-type="mythos" data-card-id="${esc(ev.card_id)}">
+          <div class="ev-mythos-head">
+            <span>КАРТА МИФА · ${esc(ev.detail_ru)}</span>
+            <span>карточка</span>
+          </div>
+          <div class="ev-mythos-title">${esc(ev.title_ru)}</div>
+          ${fxHtml}
+        </div>`;
+      }
+      if (ev.kind === "spell_card") {
+        const spDef = state.cards && state.cards.spells && state.cards.spells[ev.card_id];
+        const spDesc = spDef ? spDef.description_ru : ev.detail_ru;
+        const failCls = ev.theme === "bad" ? " spell-fail" : "";
+        return `<div class="ev-spell-card${failCls}${freshCls}" data-card-type="spells" data-card-id="${esc(ev.card_id)}">
+          <div class="ev-mythos-head" style="color:#b2dcf8">
+            <span>ЗАКЛИНАНИЕ · ${esc(ev.theme === "bad" ? "ПРОВАЛ" : "УСПЕХ")}</span>
+            <span>карточка</span>
+          </div>
+          <div class="ev-mythos-title">${esc(ev.title_ru)}</div>
+          <div class="ev-mythos-desc">${esc(ev.detail_ru)}</div>
+          ${spDesc && spDesc !== ev.detail_ru ? `<div class="ev-mythos-fx">${esc(spDesc)}</div>` : ""}
+        </div>`;
+      }
+      const clickAttrs = ev.card_type && ev.card_id
+        ? `data-card-type="${esc(ev.card_type)}" data-card-id="${esc(ev.card_id)}" style="cursor:pointer"`
+        : "";
+      return `<div class="ev-item ${esc(ev.theme || "")}${ev.card_type ? " clickable-card" : ""}${freshCls}" ${clickAttrs}>
+        <span class="ev-tag">${esc(ev.icon || "СОБЫТ.")}</span>
+        <div class="ev-body">
+          <div class="ev-title">${esc(ev.title_ru)}</div>
+          ${ev.detail_ru ? `<div class="ev-detail">${esc(ev.detail_ru)}</div>` : ""}
+        </div>
+      </div>`;
+    }).join("");
+    feed.scrollTop = 0;
+    bindCardInspectors(feed);
+  }
+
   function renderLog() {
     const list = $("logList");
     const logFileEl = $("logFileName");
     if (logFileEl && state.game) {
-      logFileEl.textContent = state.game.log_file ? `Файл: logs/${state.game.log_file}` : "";
+      logFileEl.textContent = state.game.log_file ? "автосейв в logs/" : "";
+      logFileEl.title = state.game.log_file ? `Файл: logs/${state.game.log_file}` : "";
     }
     const lines = state.logNewestFirst ? [...state.fullLog].reverse() : state.fullLog;
     list.innerHTML = lines.map((line) => {
@@ -458,8 +645,16 @@
       else if (line.includes("ПОРАЖЕНИЕ") || line.includes("выбыл") || line.includes("пробудился")) cls += " log-loss";
       else if (line.includes("улик") || line.includes("Улика")) cls += " log-clue";
       else if (line.includes("Врата") || line.includes("врата")) cls += " log-gate";
+      // Make Mythos card IDs inside chronicle lines clickable!
+      const mMyth = line.match(/Карта Мифа: «([^»]+)» \(([^,]+),/);
+      if (mMyth && state.cards && state.cards.mythos && state.cards.mythos[mMyth[2]]) {
+        const cid = mMyth[2];
+        const safe = esc(line);
+        return `<div class="${cls} clickable-card" data-card-type="mythos" data-card-id="${esc(cid)}">${safe}</div>`;
+      }
       return `<div class="${cls}">${esc(line)}</div>`;
     }).join("");
+    bindCardInspectors(list);
   }
 
   // --- World Map Modal ---
@@ -822,7 +1017,9 @@
     }
 
     // Inspector for selected location
-    const monStr = sel.monsters.length ? sel.monsters.map((x) => `${esc(x.name_ru)} (ст.${x.toughness_left})`).join(", ") : "нет";
+    const monStr = sel.monsters.length
+      ? sel.monsters.map((x) => `<span class="clickable-card" data-card-type="monsters" data-card-id="${esc(x.monster_id)}">${esc(x.name_ru)}</span> (ст.${x.toughness_left})`).join(", ")
+      : "нет";
     const gateStr = sel.gates.length ? sel.gates.map((x) => esc(x.omen_ru)).join(", ") : "нет";
     const nbStr = sel.neighbors.map((n) => {
       let note = "";
@@ -835,11 +1032,11 @@
       return `${esc(n.name_ru)} (${esc(n.route_ru)}${note})`;
     }).join(", ");
     const rumorInfo = sel.is_rumor_target
-      ? `<div class="rumor-alert danger"><strong>Здесь активен слух «${esc(sel.rumor_name_ru)}»!</strong><div>${esc(sel.rumor_how_to_solve_ru || "")}</div></div>`
+      ? `<div class="rumor-alert danger clickable-card" data-card-type="rumor" data-card-id="${esc(state.game && state.game.rumor ? state.game.rumor.id : "")}"><strong>Здесь активен слух «${esc(sel.rumor_name_ru)}»!</strong><div>${esc(sel.rumor_how_to_solve_ru || "")}</div></div>`
       : "";
     const actMyst = state.game && state.game.active_mystery;
     const mystInfo = sel.is_mystery_target && actMyst
-      ? `<div class="mystery-card"><strong>Цель активной тайны «${esc(actMyst.title_ru)}»!</strong><div>${esc(actMyst.how_to_solve_ru || "")}</div></div>`
+      ? `<div class="mystery-card clickable-card" data-card-type="mystery" data-card-id="${esc(actMyst.id)}"><strong>Цель активной тайны «${esc(actMyst.title_ru)}»!</strong><div>${esc(actMyst.how_to_solve_ru || "")}</div></div>`
       : "";
     const routeLine = sel.route_summary_ru
       ? `<div><strong>${esc(sel.route_summary_ru)}</strong></div>`
@@ -852,6 +1049,7 @@
       <div>Врата: ${gateStr} · Монстры: ${monStr} · Улика на поле: ${sel.has_clue ? "есть" : "нет"}</div>
       <div class="muted">Соседи: ${nbStr}</div>
     `;
+    bindCardInspectors($("locInspector"));
   }
 
   // --- New Game Setup Modal ---
@@ -936,6 +1134,7 @@
       state.rerollMode = null;
       state.selectedLocId = null;
       appendLogLines(data.game.new_log, true);
+      appendVisualEvents(data.game.new_visual_events, true);
       $("setupModal").classList.add("hidden");
       renderAll();
       showToast("Новая партия началась!");
@@ -1038,6 +1237,7 @@
             state.game = res.game;
             state.rerollMode = null;
             appendLogLines(res.game.new_log, true);
+            appendVisualEvents(res.game.new_visual_events, true);
             $("saveModal").classList.add("hidden");
             renderAll();
             showToast(`Загружено: ${b.dataset.loadSlot}`);
@@ -1060,6 +1260,211 @@
     } catch (e) {
       showToast(e.message);
     }
+  }
+
+  // --- Rich Game Card Inspector & Hover Tooltip ---
+  function lookupCardDef(cardType, cardId, copiesCsv = "") {
+    if (!state.cards) return null;
+    if (cardType === "rule") {
+      if (cardId === "clues") {
+        return {
+          id: "clues",
+          name_ru: "Улики (жетоны улик)",
+          subtitle: "Базовое правило Eldritch Horror",
+          badge: "ПРАВИЛО",
+          theme: "cond-boon",
+          sections: [
+            { title: "Для чего нужны", text: "1 улика позволяет перебросить 1 любой кубик в любой вашей проверке навыка (можно тратить несколько улик подряд на одну проверку)." },
+            { title: "Сбор и трата", text: "Улики получают в контактах локаций, поисковых контактах, экспедициях, по картам Мифа и артефактам. Также улики тратятся для продвижения и разгадки активных тайн, а также для закрытия некоторых слухов и расплаты «Заключения»." },
+          ],
+        };
+      }
+      if (cardId === "focus") {
+        return {
+          id: "focus",
+          name_ru: "Жетон фокуса",
+          subtitle: "Официальное правило Eldritch Horror (отдых)",
+          badge: "ПРАВИЛО",
+          theme: "spell",
+          sections: [
+            { title: "Как получить", text: "Жетон фокуса (максимум 1 у сыщика) получается при выполнении действия «Отдых» (плюс +1 здоровье и +1 рассудок)." },
+            { title: "Как потратить", text: "Во время действия «Отдых» вы можете потратить 1 жетон фокуса, чтобы восстановить дополнительно +1 здоровье ИЛИ +1 рассудок. Фокус НЕ используется для переброса кубиков (переброс кубиков — это трата улик)." },
+          ],
+        };
+      }
+      return null;
+    }
+    if (cardType === "mystery" && state.game && state.game.active_mystery) {
+      const m = state.game.active_mystery;
+      const curProg = m.current_tokens ?? Math.max(m.elder_tokens, m.clue_tokens, m.counter_tokens);
+      return {
+        id: m.id,
+        name_ru: m.title_ru,
+        subtitle: `Активная тайна (${m.id}) · Прогресс ${curProg}/${m.tokens_needed}`,
+        badge: "ТАЙНА",
+        theme: "artifact",
+        sections: [
+          { title: "Как разгадать", text: m.how_to_solve_ru || "" },
+          { title: "Подсказка по доске", text: m.live_hint_ru || "" },
+        ],
+      };
+    }
+    if (cardType === "rumor") {
+      if (state.game && state.game.rumor && (!cardId || state.game.rumor.id === cardId)) {
+        const r = state.game.rumor;
+        return {
+          id: r.id,
+          name_ru: r.name_ru,
+          subtitle: `Активный слух (${r.id}) · Осталось жетонов Древних: ${r.tokens}`,
+          badge: r.gate_close_forbidden ? "СЛУХ · ВРАТА ЗАПР." : "СЛУХ",
+          theme: "cond-bane",
+          sections: [
+            { title: "Как закрыть", text: r.how_to_solve_ru || "" },
+            { title: "Эффект и расплата", text: r.effect_ru || "" },
+          ],
+        };
+      }
+      if (cardId && state.cards.mythos) {
+        for (const cid of Object.keys(state.cards.mythos)) {
+          const mc = state.cards.mythos[cid];
+          if (cid === cardId || cid.endsWith(cardId.replace("blue_myth_", "")) || (mc.effects_ru && mc.effects_ru.join(" ").includes(cardId))) {
+            return {
+              id: cardId,
+              name_ru: mc.name_ru,
+              subtitle: mc.subtitle,
+              badge: "СЛУХ · МИФ",
+              theme: "cond-bane",
+              sections: [{ title: "Эффект карты и слуха", text: (mc.effects_ru || []).join(" ") }],
+            };
+          }
+        }
+      }
+      return null;
+    }
+    const bucket = state.cards[cardType];
+    if (!bucket || !bucket[cardId]) return null;
+    const c = bucket[cardId];
+    const sections = [];
+    if (cardType === "ancients") {
+      sections.push({ title: "Предел безысходности", text: `По карте: ${c.base_doom} · Обычная сложность: ${c.normal_doom || c.base_doom + 4} · Лёгкая: ${c.easy_doom || c.base_doom + 6}. При достижении предела Древний немедленно пробуждается.` });
+      if (c.setup_ru) sections.push({ title: "Подготовка и свойства", text: c.setup_ru });
+      if (c.cultist_ru) sections.push({ title: "Культисты на поле", text: c.cultist_ru });
+      if (c.reckoning_ru) sections.push({ title: "Расплата Древнего", text: c.reckoning_ru });
+      if (c.mysteries_ru) sections.push({ title: "Тайны Древнего", text: c.mysteries_ru });
+      if (c.win_ru) sections.push({ title: "Условие победы сыщиков", text: c.win_ru });
+      if (c.awakening_title_ru) sections.push({ title: `Пробуждение: «${c.awakening_title_ru}»`, text: c.awakening_story_ru });
+    } else if (cardType === "investigators") {
+      sections.push({ title: "Характеристики", text: `Здоровье: ${c.hp} · Рассудок: ${c.sanity} · Стартовая локация: ${c.start_location_ru}` });
+      sections.push({ title: "Базовые навыки", text: c.skills_ru });
+      sections.push({ title: "Способность сыщика", text: c.ability_ru });
+      sections.push({ title: "Стартовое снаряжение", text: c.starting_gear_ru });
+      if (c.starting_clues_ru) sections.push({ title: "Стартовая улика", text: c.starting_clues_ru });
+      const liveInv = state.game && state.game.investigators && state.game.investigators.find((x) => x.id === c.id);
+      if (liveInv) {
+        const held = [];
+        if (liveInv.conditions.length) held.push("Состояния: " + liveInv.conditions.map((x) => x.name_ru).join(", "));
+        if (liveInv.assets.length) held.push("Активы: " + liveInv.assets.map((x) => x.name_ru).join(", "));
+        if (liveInv.artifacts.length) held.push("Артефакты: " + liveInv.artifacts.map((x) => x.name_ru).join(", "));
+        if (liveInv.spells.length) held.push("Заклинания: " + liveInv.spells.map((x) => x.name_ru + (x.used ? " (исп.)" : "")).join(", "));
+        sections.push({
+          title: "Сейчас в партии",
+          text: `Локация: ${liveInv.location_ru} · Здоровье: ${liveInv.hp}/${liveInv.max_hp} · Рассудок: ${liveInv.sanity}/${liveInv.max_sanity} · Улики: ${liveInv.clues.length} · Фокус: ${liveInv.focus}` + (held.length ? "\n" + held.join("\n") : ""),
+        });
+      }
+    } else if (cardType === "assets") {
+      sections.push({ title: "Текст карты актива", text: c.description_ru });
+    } else if (cardType === "artifacts") {
+      sections.push({ title: "Текст карты артефакта", text: c.description_ru });
+    } else if (cardType === "conditions") {
+      sections.push({ title: "Эффект состояния", text: c.description_ru });
+      if (c.reckoning_ru) sections.push({ title: "Расплата и условия сброса", text: c.reckoning_ru });
+    } else if (cardType === "spells") {
+      const copyIds = copiesCsv ? copiesCsv.split(",").filter(Boolean) : [];
+      if (copyIds.length > 1) {
+        copyIds.forEach((cid, i) => {
+          const sp = bucket[cid];
+          if (!sp) return;
+          sections.push({ title: `Копия #${i + 1} (${sp.id}) — лицевая сторона`, text: sp.description_ru });
+          if (sp.flip_penalty_ru) sections.push({ title: `Копия #${i + 1} (${sp.id}) — оборот карты`, text: sp.flip_penalty_ru });
+        });
+      } else {
+        sections.push({ title: "Лицевая сторона", text: c.description_ru });
+        if (c.flip_penalty_ru) sections.push({ title: "Оборот карты", text: c.flip_penalty_ru });
+      }
+    } else if (cardType === "mythos") {
+      if (c.effects_ru && c.effects_ru.length) {
+        sections.push({ title: "Текст и эффект карты", text: c.effects_ru.join(" ") });
+      }
+    } else if (cardType === "monsters") {
+      sections.push({ title: "Боевые параметры", text: c.subtitle });
+      sections.push({ title: "Правила боя и свойства", text: c.description_ru });
+    }
+    return { ...c, sections };
+  }
+
+  function buildRichCardHtml(card) {
+    return `
+      <div class="game-card-view theme-${esc(card.theme || "asset")}">
+        <div class="gc-badge">${esc(card.badge || "КАРТА")}</div>
+        <div class="gc-title">${esc(card.name_ru)}</div>
+        <div class="gc-sub">${esc(card.subtitle || "")}</div>
+        ${(card.sections || []).map((s) => `
+          <div class="gc-section">
+            <div class="gc-section-title">${esc(s.title)}</div>
+            <div>${esc(s.text).replace(/\n/g, "<br>")}</div>
+          </div>
+        `).join("")}
+      </div>
+    `;
+  }
+
+  function showCardModal(cardType, cardId, copiesCsv = "") {
+    const card = lookupCardDef(cardType, cardId, copiesCsv);
+    if (!card) return;
+    hideCardTooltip();
+    $("cardModalBadge").textContent = card.badge || "КАРТА";
+    $("cardModalBody").innerHTML = buildRichCardHtml(card);
+    $("cardModal").classList.remove("hidden");
+  }
+
+  function showCardTooltip(cardType, cardId, targetEl, copiesCsv = "") {
+    if (!state.cards || window.innerWidth < 700) return;
+    const card = lookupCardDef(cardType, cardId, copiesCsv);
+    if (!card) return;
+    const tt = $("cardTooltip");
+    tt.innerHTML = `
+      <div class="ct-badge">${esc(card.badge || "КАРТА")}</div>
+      <div class="ct-title">${esc(card.name_ru)}</div>
+      <div class="ct-sub">${esc(card.subtitle || "")}</div>
+      ${(card.sections || []).map((s) => `<div class="ct-extra"><strong>${esc(s.title)}:</strong> ${esc(s.text)}</div>`).join("")}
+    `;
+    tt.classList.remove("hidden");
+    const rect = targetEl.getBoundingClientRect();
+    const ttW = Math.min(370, window.innerWidth * 0.9);
+    let left = rect.left;
+    if (left + ttW > window.innerWidth - 12) left = Math.max(8, window.innerWidth - ttW - 12);
+    let top = rect.bottom + 8;
+    const estH = Math.min(360, 90 + (card.sections || []).length * 54);
+    if (top + estH > window.innerHeight) top = Math.max(8, rect.top - estH - 8);
+    tt.style.left = left + "px";
+    tt.style.top = top + "px";
+  }
+
+  function hideCardTooltip() {
+    const tt = $("cardTooltip");
+    if (tt) tt.classList.add("hidden");
+  }
+
+  function bindCardInspectors(rootEl) {
+    if (!rootEl) return;
+    rootEl.querySelectorAll("[data-card-type][data-card-id]").forEach((el) => {
+      el.addEventListener("mouseenter", () => showCardTooltip(el.dataset.cardType, el.dataset.cardId, el, el.dataset.cardCopies || ""));
+      el.addEventListener("mouseleave", hideCardTooltip);
+      el.addEventListener("click", (ev) => {
+        ev.stopPropagation();
+        showCardModal(el.dataset.cardType, el.dataset.cardId, el.dataset.cardCopies || "");
+      });
+    });
   }
 
   // --- Wire Events ---
@@ -1121,8 +1526,9 @@
   async function init() {
     wireEvents();
     try {
-      const catRes = await api("/api/catalog");
+      const [catRes, cardsRes] = await Promise.all([api("/api/catalog"), api("/api/cards")]);
       state.catalog = catRes.catalog;
+      state.cards = cardsRes.cards;
       await refreshState(true);
     } catch (e) {
       $("actionBody").innerHTML = `<p class="muted">Ошибка загрузки: ${esc(e.message)}</p>`;

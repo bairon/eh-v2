@@ -24,7 +24,7 @@
   </header>
 
   <main class="layout">
-    <!-- LEFT / TOP COLUMN: World Status + Investigators + Chronicle -->
+    <!-- LEFT COLUMN (below on mobile): World Status + Investigators -->
     <section class="col-main">
       <div class="doom-panel card" id="doomPanel"></div>
       <div class="board-strip card" id="boardStrip"></div>
@@ -33,18 +33,9 @@
         <span class="muted" id="phaseBadge"></span>
       </div>
       <div class="investigators-grid" id="investigatorsGrid"></div>
-
-      <div class="card log-card">
-        <div class="section-head">
-          <h2>Хроника партии</h2>
-          <span class="muted small" id="logFileName"></span>
-          <button class="btn btn-xs btn-ghost" id="btnToggleLogOrder" type="button">Сначала новые</button>
-        </div>
-        <div class="log-list" id="logList"></div>
-      </div>
     </section>
 
-    <!-- RIGHT / STICKY MOBILE BOTTOM COLUMN: Active Decision Panel -->
+    <!-- RIGHT / TOP COLUMN (sticky on desktop, top on mobile): Action Panel + Live Visual Events + Chronicle Log -->
     <aside class="col-action">
       <div class="card action-card" id="actionCard">
         <div class="action-header">
@@ -58,6 +49,23 @@
           <button class="btn btn-ghost btn-sm" id="btnBotStep" type="button">Ход бота</button>
           <button class="btn btn-ghost btn-sm" id="btnBotPlay" type="button">До конца фазы</button>
         </div>
+      </div>
+
+      <div class="card feed-card" id="feedCard">
+        <div class="section-head">
+          <h2>События</h2>
+          <span class="muted small" id="feedHint"></span>
+        </div>
+        <div class="event-feed" id="eventFeed"></div>
+      </div>
+
+      <div class="card log-card" id="logCard">
+        <div class="section-head">
+          <h2>Журнал партии</h2>
+          <span class="muted small" id="logFileName"></span>
+          <button class="btn btn-xs btn-ghost" id="btnToggleLogOrder" type="button">Сначала новые</button>
+        </div>
+        <div class="log-list" id="logList"></div>
       </div>
     </aside>
   </main>
@@ -174,6 +182,19 @@
     </div>
   </div>
 
+  <!-- MODAL: Full Game Card Inspector (Investigator / Ancient / Asset / Artifact / Condition / Spell / Mythos) -->
+  <div class="modal hidden" id="cardModal" role="dialog" aria-modal="true">
+    <div class="modal-sheet card-modal-sheet">
+      <div class="modal-head">
+        <span class="badge badge-gold" id="cardModalBadge">КАРТА</span>
+        <button class="btn btn-ghost btn-sm" data-close="cardModal" type="button">Закрыть</button>
+      </div>
+      <div id="cardModalBody"></div>
+    </div>
+  </div>
+
+  <div class="card-tooltip hidden" id="cardTooltip"></div>
+  <div class="live-event-overlay hidden" id="liveEventOverlay" role="status" aria-live="polite"></div>
   <div class="toast hidden" id="toast"></div>
   <script src="/app.js"></script>
 </body>

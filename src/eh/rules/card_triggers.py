@@ -18,6 +18,7 @@ from ..events import (
     BeforeConditionGain,
     BeforeSkillTest,
     ConditionGained,
+    ConditionRecoveryChecked,
     GateClosed,
     MonsterDefeated,
     Rested,
@@ -184,10 +185,20 @@ def register_card_and_investigator_triggers(bus: EventBus) -> None:
 
     @bus.react(Rested, priority=40, name="rest_condition_recovery")
     def _rest_conditions(ctx: GameCtx, _ev: Rested):
-        if "injury" in ctx.inv.conditions and roll_die(ctx) >= 5:
-            yield from discard_condition(ctx, "injury", "отдых (бросок 5-6)")
-        if "hallucinations" in ctx.inv.conditions and roll_die(ctx) >= 5:
-            yield from discard_condition(ctx, "hallucinations", "отдых (бросок 5-6)")
+        if "injury" in ctx.inv.conditions:
+            die_i = roll_die(ctx)
+            if die_i >= 5:
+                yield from discard_condition(ctx, "injury", f"отдых (бросок {die_i})")
+                yield from emit(ctx, ConditionRecoveryChecked("injury", die_i, "5–6", True, "отдых"))
+            else:
+                yield from emit(ctx, ConditionRecoveryChecked("injury", die_i, "5–6", False, "отдых"))
+        if "hallucinations" in ctx.inv.conditions:
+            die_h = roll_die(ctx)
+            if die_h >= 5:
+                yield from discard_condition(ctx, "hallucinations", f"отдых (бросок {die_h})")
+                yield from emit(ctx, ConditionRecoveryChecked("hallucinations", die_h, "5–6", True, "отдых"))
+            else:
+                yield from emit(ctx, ConditionRecoveryChecked("hallucinations", die_h, "5–6", False, "отдых"))
 
     # --- MonsterDefeated triggers (Diana Stanley, Lodge Researcher asset34, Sword/Lightning Gun) ---
 

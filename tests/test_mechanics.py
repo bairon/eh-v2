@@ -822,6 +822,44 @@ class TestKeyMechanics(unittest.TestCase):
         self.assertEqual(5, ctx2.inv.sanity, "Sanity already at max 5 -> stays 5")
         self.assertEqual(1, ctx2.inv.focus, "Rest grants +1 focus (capped at 1) for next rest")
 
+    def test_rest_condition_recovery_logs_both_fail_and_success_for_injury_and_hallucinations(self) -> None:
+        from eh.events import ConditionRecoveryChecked
+        from eh.rules.actions import _do_rest
+
+        # 1) Failing injury & hallucinations recovery on rest (die roll 2 < 5) MUST log both failures & emit ConditionRecoveryChecked!
+        ctx = _make_bare_ctx(die_values=[2, 2])
+        ctx.inv.hp = 3
+        ctx.inv.sanity = 3
+        ctx.inv.conditions = ["injury", "hallucinations"]
+        ctx.inv.focus = 0
+        eng = GameEngine(ctx, _do_rest(ctx))
+        eng.start()
+        log_txt = "\n".join(ctx.state.log)
+        self.assertIn("Травма", log_txt)
+        self.assertIn("бросок кубика 2 (нужно 5–6) — неуспех, состояние «Травма» остаётся", log_txt)
+        self.assertIn("Галлюцинации", log_txt)
+        self.assertIn("бросок кубика 2 (нужно 5–6) — неуспех, состояние «Галлюцинации» остаётся", log_txt)
+        self.assertEqual(["injury", "hallucinations"], ctx.inv.conditions)
+        rec_evs = [e for e in ctx.events if isinstance(e, ConditionRecoveryChecked)]
+        self.assertEqual(2, len(rec_evs))
+        self.assertTrue(all(not e.passed and e.die == 2 for e in rec_evs))
+
+        # 2) Successful recovery on rest (die roll 6 >= 5) discards both & logs success clearly!
+        ctx2 = _make_bare_ctx(die_values=[6, 6])
+        ctx2.inv.hp = 3
+        ctx2.inv.sanity = 3
+        ctx2.inv.conditions = ["injury", "hallucinations"]
+        ctx2.inv.focus = 0
+        eng2 = GameEngine(ctx2, _do_rest(ctx2))
+        eng2.start()
+        log_txt2 = "\n".join(ctx2.state.log)
+        self.assertIn("успех, состояние «Травма» сброшено!", log_txt2)
+        self.assertIn("успех, состояние «Галлюцинации» сброшено!", log_txt2)
+        self.assertEqual([], ctx2.inv.conditions)
+        rec_evs2 = [e for e in ctx2.events if isinstance(e, ConditionRecoveryChecked)]
+        self.assertEqual(2, len(rec_evs2))
+        self.assertTrue(all(e.passed and e.die == 6 for e in rec_evs2))
+
 
 if __name__ == "__main__":
     unittest.main()

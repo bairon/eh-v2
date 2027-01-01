@@ -140,6 +140,7 @@ class ConditionDef:
     name_ru: str
     kind: Literal["boon", "bane", "obstacle"]
     description_ru: str = ""
+    reckoning_ru: str = ""
 
 
 @dataclass

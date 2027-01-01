@@ -20,6 +20,7 @@ from .events import (
     ConditionDiscarded,
     ConditionGained,
     ConditionReckoned,
+    ConditionRecoveryChecked,
     DieRerolled,
     DoomChanged,
     ExpeditionContactResolved,
@@ -208,6 +209,11 @@ def format_event(ctx: GameCtx, ev: Any) -> str | None:
         return f"Расплата слуха «{ev.rumor_name_ru}»: {ev.summary}"
     if isinstance(ev, ConditionReckoned):
         return f"Расплата состояния ({ctx.condition_def(ev.condition_id).name_ru}): {ev.summary}"
+    if isinstance(ev, ConditionRecoveryChecked):
+        cname = ctx.condition_def(ev.condition_id).name_ru
+        if ev.passed:
+            return f"Проверка состояния «{cname}» ({ev.context}): бросок кубика {ev.die} (нужно {ev.needed}) — успех, состояние «{cname}» сброшено!"
+        return f"Проверка состояния «{cname}» ({ev.context}): бросок кубика {ev.die} (нужно {ev.needed}) — неуспех, состояние «{cname}» остаётся."
     if isinstance(ev, MythosCardDrawn):
         return f"Карта Мифа: «{ev.name_ru}» ({ev.card_id}, стадия {ev.stage})."
     if isinstance(ev, MythosResolved):

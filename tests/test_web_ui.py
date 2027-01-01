@@ -108,10 +108,20 @@ class TestWebUiAndApi(unittest.TestCase):
                 self.assertEqual(200, code)
                 self.assertEqual(12, len(cat_res["catalog"]["investigators"]))
 
+                code, _, cards_res = req("GET", "/api/cards")
+                self.assertEqual(200, code)
+                self.assertEqual(4, len(cards_res["cards"]["ancients"]))
+                self.assertEqual(12, len(cards_res["cards"]["investigators"]))
+                self.assertGreaterEqual(len(cards_res["cards"]["assets"]), 30)
+                self.assertGreaterEqual(len(cards_res["cards"]["conditions"]), 9)
+                self.assertGreaterEqual(len(cards_res["cards"]["spells"]), 12)
+                self.assertGreaterEqual(len(cards_res["cards"]["mythos"]), 20)
+
                 code, _, st_res = req("GET", "/api/state")
                 self.assertEqual(200, code)
                 self.assertTrue(st_res["ok"])
                 self.assertEqual("azathoth", st_res["game"]["ancient_id"])
+                self.assertIn("new_visual_events", st_res["game"])
 
                 code, _, map_res = req("GET", "/api/map")
                 self.assertEqual(200, code)
@@ -222,6 +232,81 @@ class TestWebUiAndApi(unittest.TestCase):
             ant = next(l for l in mp["seas"] if l["id"] == "antarctica")
             self.assertTrue(len(ant["path_from_here"]) >= 1 or ant["is_here"])
             self.assertTrue(len(ant["route_summary_ru"]) >= 1 or ant["is_here"])
+
+    def test_full_cards_catalog_and_visual_events_cover_all_entities_and_rest_checks(self) -> None:
+        from eh.events import (
+            ConditionGained,
+            ConditionRecoveryChecked,
+            HealthChanged,
+            MythosCardDrawn,
+            Rested,
+            SanityChanged,
+            SpellCast,
+        )
+        from eh.web_api import extract_visual_events, full_cards_catalog
+
+        cards = full_cards_catalog()
+        self.assertEqual(4, len(cards["ancients"]))
+        self.assertEqual(12, len(cards["investigators"]))
+        self.assertGreaterEqual(len(cards["assets"]), 30)
+        self.assertEqual(14, len(cards["artifacts"]))
+        self.assertEqual(9, len(cards["conditions"]))
+        self.assertEqual(12, len(cards["spells"]))
+        self.assertGreaterEqual(len(cards["mythos"]), 20)
+        self.assertGreaterEqual(len(cards["monsters"]), 12)
+
+        # Full unabridged Russian card texts (not simplified placeholders)
+        for aid, anc in cards["ancients"].items():
+            self.assertGreater(len(anc["setup_ru"]), 40, f"ancient {aid} setup_ru too short")
+            self.assertGreater(len(anc["cultist_ru"]), 35, f"ancient {aid} cultist_ru too short")
+            self.assertGreater(len(anc["reckoning_ru"]), 25, f"ancient {aid} reckoning_ru too short")
+            self.assertGreater(len(anc["mysteries_ru"]), 30, f"ancient {aid} mysteries_ru too short")
+        for cid, cond in cards["conditions"].items():
+            self.assertGreater(len(cond["description_ru"]), 45, f"condition {cid} description_ru too short")
+            self.assertGreater(len(cond["reckoning_ru"]), 30, f"condition {cid} reckoning_ru too short")
+        for sid, sp in cards["spells"].items():
+            self.assertGreater(len(sp["description_ru"]), 55, f"spell {sid} description_ru too short")
+            self.assertGreater(len(sp["flip_penalty_ru"]), 45, f"spell {sid} flip_penalty_ru too short")
+        for iid, inv in cards["investigators"].items():
+            self.assertGreater(len(inv["ability_ru"]), 35, f"investigator {iid} ability_ru too short")
+            self.assertGreater(len(inv["starting_gear_ru"]), 25, f"investigator {iid} starting_gear_ru too short")
+
+        # Visual events capture Mythos card with effects, Spell cast, HP/Sanity, Condition gained, Rest + Condition check
+        eng = create_solo_game(seed=42, investigator_id="akachi")
+        eng.start()
+        evs = [
+            MythosCardDrawn("yellow_13", "Провал в памяти", 2),
+            HealthChanged(5, 4, 5, "Пора отчаяния"),
+            SanityChanged(7, 6, 7, "Пора отчаяния"),
+            ConditionGained("amnesia", "Амнезия", "Провал в памяти"),
+            Rested(4, 5, 5, 6, 7, 7, 1),
+            ConditionRecoveryChecked("injury", 2, "5–6", False, "отдых"),
+            SpellCast("spell09", "Туманы Р'льеха", "contact", True, "Контакт без монстров."),
+        ]
+        vis = extract_visual_events(eng.ctx, evs)
+        kinds = [v["kind"] for v in vis]
+        self.assertIn("mythos_card", kinds)
+        myth_ev = next(v for v in vis if v["kind"] == "mythos_card")
+        self.assertTrue(len(myth_ev["effects_ru"]) >= 1, "Mythos card visual event must include effects_ru")
+        self.assertIn("health", kinds)
+        self.assertIn("sanity", kinds)
+        self.assertIn("condition_card", kinds)
+        self.assertIn("rest", kinds)
+        self.assertIn("condition_check", kinds)
+        chk_ev = next(v for v in vis if v["kind"] == "condition_check")
+        self.assertIn("неуспех", chk_ev["title_ru"])
+        self.assertIn("2", chk_ev["detail_ru"])
+        self.assertIn("spell_card", kinds)
+
+        # Reloading / opening from a second device (phone) via ensure_game() must still populate log & visual events
+        with tempfile.TemporaryDirectory() as tmp:
+            s2 = GameSession(save_dir=Path(tmp) / "saves", log_dir=Path(tmp) / "logs")
+            s2.new_game(seed=3, investigator_ids=("akachi",), ancient_id="azathoth", difficulty="normal")
+            first = s2.ensure_game()
+            second = s2.ensure_game()
+            self.assertTrue(len(first["new_log"]) >= 1)
+            self.assertTrue(len(second["new_log"]) >= 1, "Second load / phone reload must still receive log lines")
+            self.assertTrue(len(second["new_visual_events"]) >= 1, "Second load / phone reload must still receive visual events")
 
 
 if __name__ == "__main__":

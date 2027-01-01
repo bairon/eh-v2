@@ -514,6 +514,26 @@
     let roadsSvg = "";
     let highlightRoadsSvg = "";
 
+    // Helper for broken off-map ocean links (just like the official Eldritch Horror board!)
+    function renderBrokenOceanStub(loc, side, label, col, sw, isPath, pillPos = "below") {
+      const stubLen = 24;
+      const x1 = side === "left" ? Math.max(6, loc.x - 52 - stubLen) : Math.min(994, loc.x + 50);
+      const x2 = side === "left" ? loc.x - 50 : Math.min(996, loc.x + 50 + stubLen);
+      const hasMini = loc.gates.length || loc.monsters.length || loc.has_clue || loc.is_mystery_target || loc.is_expedition;
+      let badgeY = loc.y + (loc.space === "city" ? 25 : 22) + (hasMini ? 18 : 0);
+      if (pillPos === "above") badgeY = loc.y - (loc.space === "city" ? 23 : 21);
+      const badgeW = Math.max(68, label.length * 6.2 + 12);
+      const strokeDash = "4,3";
+      const pillFill = isPath ? "rgba(94,242,200,0.22)" : "#0e1c30";
+      const pillStroke = isPath ? "#5ef2c8" : "#3c74b8";
+      const txtCol = isPath ? "#c8fff0" : "#9bc7f5";
+      return `<g>
+        <line x1="${x1}" y1="${loc.y}" x2="${x2}" y2="${loc.y}" stroke="${col}" stroke-width="${sw}" stroke-dasharray="${strokeDash}" stroke-linecap="round" opacity="${isPath ? 1 : 0.9}" />
+        <rect x="${loc.x - badgeW / 2}" y="${badgeY - 8}" width="${badgeW}" height="15" rx="6" fill="${pillFill}" stroke="${pillStroke}" stroke-width="${isPath ? 1.8 : 1}" />
+        <text x="${loc.x}" y="${badgeY + 2.5}" text-anchor="middle" font-size="9" font-weight="${isPath ? 800 : 600}" fill="${txtCol}">${esc(label)}</text>
+      </g>`;
+    }
+
     (m.roads || []).forEach((r) => {
       const a = byId[r.from];
       const b = byId[r.to];
@@ -521,26 +541,34 @@
       const key = r.from < r.to ? `${r.from}|${r.to}` : `${r.to}|${r.from}`;
       const isPath = pathEdgeKeys.has(key);
       const col = isPath ? "#5ef2c8" : (roadColor[r.route_type] || "#8f9db8");
-      const sw = isPath ? 4.2 : 2.1;
+      const sw = isPath ? 3.8 : 2.1;
       const dash = r.route_type === "uncharted" ? (isPath ? "7,4" : "5,4") : "";
       const op = isPath ? 1 : 0.85;
-      let el = "";
+
       if (r.wrap) {
-        // Clean ocean wrap arcs across Bering Strait & Pacific so lines never slash across continents
+        // Broken off-map ocean connections (just like the official Eldritch Horror game board)
+        let stubHtml = "";
         if ((r.from === "location01" && r.to === "location19") || (r.from === "location19" && r.to === "location01")) {
-          el = `<path d="M${a.x} ${a.y - 10} Q ${a.x} 26 490 22 Q ${b.x} 26 ${b.x} ${b.y - 10}" fill="none" stroke="${col}" stroke-width="${sw}" stroke-dasharray="${dash}" opacity="${op}" />`;
-        } else if (r.from === "location02" || r.to === "location02") {
-          const other = r.from === "location02" ? b : a;
-          el = `<path d="M${a.x} ${a.y} Q 18 485 490 506 Q 978 502 ${other.x} ${other.y}" fill="none" stroke="${col}" stroke-width="${sw}" stroke-dasharray="${dash}" opacity="${op}" />`;
-        } else if (r.from === "location03" || r.to === "location03") {
-          const other = r.from === "location03" ? b : a;
-          el = `<path d="M${a.x} ${a.y} Q 95 526 495 530 Q 945 526 ${other.x} ${other.y}" fill="none" stroke="${col}" stroke-width="${sw}" stroke-dasharray="${dash}" opacity="${op}" />`;
+          stubHtml =
+            renderBrokenOceanStub(a, "left", "⇄ Дальн. Восток", col, sw, isPath, "below") +
+            renderBrokenOceanStub(b, "right", "⇄ Аляска", col, sw, isPath, "above");
+        } else if ((r.from === "location02" && r.to === "tokyo") || (r.from === "tokyo" && r.to === "location02")) {
+          stubHtml =
+            renderBrokenOceanStub(a, "left", "⇄ Токио", col, sw, isPath, "below") +
+            renderBrokenOceanStub(b, "right", "⇄ Тих. ок. (З)", col, sw, isPath, "below");
+        } else if ((r.from === "location03" && r.to === "sydney") || (r.from === "sydney" && r.to === "location03")) {
+          stubHtml =
+            renderBrokenOceanStub(a, "left", "⇄ Сидней", col, sw, isPath, "below") +
+            renderBrokenOceanStub(b, "right", "⇄ Юж. Тих. ок.", col, sw, isPath, "below");
         } else {
           return;
         }
-      } else {
-        el = `<line x1="${a.x}" y1="${a.y}" x2="${b.x}" y2="${b.y}" stroke="${col}" stroke-width="${sw}" stroke-dasharray="${dash}" opacity="${op}" stroke-linecap="round" />`;
+        if (isPath) highlightRoadsSvg += stubHtml;
+        else roadsSvg += stubHtml;
+        return;
       }
+
+      const el = `<line x1="${a.x}" y1="${a.y}" x2="${b.x}" y2="${b.y}" stroke="${col}" stroke-width="${sw}" stroke-dasharray="${dash}" opacity="${op}" stroke-linecap="round" />`;
       if (isPath) highlightRoadsSvg += el;
       else roadsSvg += el;
     });

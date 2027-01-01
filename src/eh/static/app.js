@@ -6,6 +6,7 @@
     map: null,
     fullLog: [],
     recentVisualEvents: [],
+    eventQueue: [],
     logNewestFirst: true,
     rerollMode: null, // "free" | "clue"
     mapFilter: "all",
@@ -42,82 +43,339 @@
     toastTimer = setTimeout(() => el.classList.add("hidden"), 2600);
   }
 
-  let liveOverlayTimer = null;
-  function hideLiveOverlay() {
-    const ov = $("liveEventOverlay");
-    if (ov) ov.classList.add("hidden");
-    clearTimeout(liveOverlayTimer);
+  // --- Intermediate Event / Drawn Card Popup (OK / X, no auto-dismiss) ---
+  function closeEventPopupAll() {
+    state.eventQueue = [];
+    const m = $("eventPopupModal");
+    if (m) m.classList.add("hidden");
   }
 
-  function showLiveEventOverlay(batchEvs) {
-    const ov = $("liveEventOverlay");
-    if (!ov || !Array.isArray(batchEvs) || !batchEvs.length) return;
-    const priority = {
-      mythos_card: 100,
-      awakened: 95,
-      spell_card: 90,
-      condition_card: 85,
-      artifact_gained: 80,
-      health: 75,
-      sanity: 72,
-      asset_gained: 70,
-      condition_check: 65,
-      condition_discarded: 62,
-      condition_reckoned: 60,
-      spell_gained: 58,
-      game_ended: 95,
-    };
-    const notable = batchEvs.filter((e) => {
-      if (priority[e.kind]) return true;
-      return false;
+  function advanceEventPopup() {
+    if (state.eventQueue.length > 0) {
+      state.eventQueue.shift();
+    }
+    if (state.eventQueue.length > 0) {
+      renderCurrentEventPopup();
+    } else {
+      const m = $("eventPopupModal");
+      if (m) m.classList.add("hidden");
+    }
+  }
+
+  function preparePopupEvents(batchEvs) {
+    if (!Array.isArray(batchEvs) || !batchEvs.length) return [];
+    const popupKinds = new Set([
+      "mythos_card",
+      "spell_card",
+      "spell_gained",
+      "condition_card",
+      "condition_discarded",
+      "condition_check",
+      "condition_reckoned",
+      "asset_gained",
+      "artifact_gained",
+      "health",
+      "sanity",
+      "rest",
+      "doom",
+      "gate_opened",
+      "gate_closed",
+      "monster_spawned",
+      "monster_defeated",
+      "monster_surge",
+      "rumor_started",
+      "rumor_ended",
+      "mystery_solved",
+      "awakened",
+      "inv_defeated",
+      "game_ended",
+    ]);
+
+    // 2) Pass 1: collect Mythos outcomes, passed condition checks, and Rest condition checks across the whole batch
+    const mythOutcomes = new Map();
+    const condCheckPassedIds = new Set();
+    const hasRest = batchEvs.some((e) => e.kind === "rest");
+    const restChecks = [];
+
+    batchEvs.forEach((e) => {
+      if (e.kind === "mythos_resolved" && e.card_id) {
+        mythOutcomes.set(e.card_id, e.detail_ru || e.title_ru);
+      }
+      if (e.kind === "condition_check" && e.theme === "good" && e.card_id) {
+        condCheckPassedIds.add(e.card_id);
+      }
     });
-    if (!notable.length) return;
-    // Pick highest-priority event as hero
-    let hero = notable[0];
-    for (const ev of notable) {
-      if ((priority[ev.kind] || 0) > (priority[hero.kind] || 0)) hero = ev;
+    batchEvs.forEach((e) => {
+      if (hasRest) {
+        if (e.kind === "condition_check") restChecks.push(e);
+        else if (e.kind === "condition_discarded" && !(e.card_id && condCheckPassedIds.has(e.card_id))) restChecks.push(e);
+      }
+    });
+
+    // 3) Pass 2: build deduplicated popup items
+    const cleaned = [];
+    for (let i = 0; i < batchEvs.length; i++) {
+      const ev = batchEvs[i];
+      if (ev.kind === "mythos_resolved" && ev.card_id && mythOutcomes.has(ev.card_id)) {
+        continue;
+      }
+      if (ev.kind === "condition_discarded" && ev.card_id && condCheckPassedIds.has(ev.card_id)) {
+        continue;
+      }
+      if (hasRest && (ev.kind === "condition_check" || ev.kind === "condition_discarded")) {
+        continue;
+      }
+      if (!popupKinds.has(ev.kind)) continue;
+      const copy = { ...ev };
+      if (copy.kind === "mythos_card" && copy.card_id && mythOutcomes.has(copy.card_id)) {
+        copy.outcome_ru = mythOutcomes.get(copy.card_id);
+      }
+      if (copy.kind === "rest" && restChecks.length) {
+        copy.checks = restChecks.slice();
+      }
+      cleaned.push(copy);
     }
-    let themeCls = "ov-good";
-    if (hero.kind === "mythos_card") themeCls = `ov-mythos-${hero.mythos_color || "yellow"}`;
-    else if (hero.kind === "spell_card" || hero.kind === "spell_gained") themeCls = "ov-spell";
-    else if (hero.theme === "bad") themeCls = "ov-bad";
-    else if (hero.theme === "warn") themeCls = "ov-warn";
-    else if (hero.theme === "good") themeCls = "ov-good";
+    return cleaned;
+  }
 
-    let detailTxt = hero.detail_ru || "";
-    if (hero.kind === "mythos_card") {
-      const cDef = state.cards && state.cards.mythos && state.cards.mythos[hero.card_id];
-      const fxs = (hero.effects_ru && hero.effects_ru.length) ? hero.effects_ru : (cDef && cDef.effects_ru ? cDef.effects_ru : []);
-      detailTxt = fxs.length ? fxs.join(" ") : hero.detail_ru;
-    } else if (hero.card_type && hero.card_id && state.cards && state.cards[hero.card_type] && state.cards[hero.card_type][hero.card_id]) {
-      const cd = state.cards[hero.card_type][hero.card_id];
-      if (cd.description_ru) detailTxt = `${detailTxt} — ${cd.description_ru}`;
+  function enqueueEventPopups(batchEvs) {
+    const items = preparePopupEvents(batchEvs);
+    if (!items.length) return;
+    if (items.length >= 5) {
+      // Consolidate big fast-forward steps (e.g. "До конца фазы" / bot multi-actions) into one clear summary popup
+      state.eventQueue.push({ kind: "batch_summary", items });
+    } else {
+      items.forEach((it) => state.eventQueue.push(it));
+    }
+    renderCurrentEventPopup();
+  }
+
+  function renderSingleEventPopupContent(ev) {
+    if (ev.kind === "mythos_card") {
+      const mcol = ev.mythos_color || "yellow";
+      const cDef = state.cards && state.cards.mythos && state.cards.mythos[ev.card_id];
+      let fxLines = [];
+      if (ev.effects_ru && ev.effects_ru.length) fxLines = ev.effects_ru;
+      else if (cDef && cDef.effects_ru && cDef.effects_ru.length) fxLines = cDef.effects_ru;
+      const fxTxt = fxLines.length ? fxLines.join(" ") : (ev.detail_ru || "");
+      const colRu = { green: "Зелёная", yellow: "Жёлтая", blue: "Синяя" }[mcol] || "Миф";
+      const outcomeHtml = ev.outcome_ru ? `<div class="ep-outcome"><strong>Результат:</strong> ${esc(ev.outcome_ru)}</div>` : "";
+      return {
+        badge: `КАРТА МИФА · ${colRu.toUpperCase()}`,
+        sheetCls: `ep-mythos-${mcol}`,
+        html: `
+          <div class="ep-card-box border-mythos-${esc(mcol)}">
+            <div class="ep-kicker">${esc(ev.detail_ru || colRu)}</div>
+            <div class="ep-title">${esc(ev.title_ru)}</div>
+            ${fxTxt ? `<div class="ep-effect">${esc(fxTxt)}</div>` : ""}
+            ${outcomeHtml}
+          </div>
+        `,
+      };
     }
 
-    const others = notable.filter((x) => x !== hero).map((x) => x.title_ru);
-    const moreHtml = others.length ? `<div class="ov-more">Также: ${esc(others.join(" · "))}</div>` : "";
-    const clickAttr = (hero.card_type && hero.card_id)
-      ? `data-card-type="${esc(hero.card_type)}" data-card-id="${esc(hero.card_id)}"`
-      : "";
-    const footHtml = clickAttr ? `<div class="ov-foot">Нажмите, чтобы открыть полную карточку</div>` : "";
+    if (ev.kind === "spell_card") {
+      const spDef = state.cards && state.cards.spells && state.cards.spells[ev.card_id];
+      const spDesc = spDef ? spDef.description_ru : "";
+      const isFail = ev.theme === "bad";
+      return {
+        badge: isFail ? "ЗАКЛИНАНИЕ · ПРОВАЛ" : "ЗАКЛИНАНИЕ · УСПЕХ",
+        sheetCls: isFail ? "ep-bad" : "ep-spell",
+        html: `
+          <div class="ep-card-box border-spell">
+            <div class="ep-kicker">${esc(spDef ? spDef.subtitle : "Разыграно заклинание")}</div>
+            <div class="ep-title">${esc(ev.title_ru)}</div>
+            ${ev.detail_ru ? `<div class="ep-outcome"><strong>Итог:</strong> ${esc(ev.detail_ru)}</div>` : ""}
+            ${spDesc ? `<div class="ep-effect">${esc(spDesc)}</div>` : ""}
+          </div>
+        `,
+      };
+    }
 
-    ov.className = `live-event-overlay ${themeCls}`;
-    ov.innerHTML = `
-      <div class="ov-head">
-        <span>${esc(hero.icon || "СОБЫТИЕ")} · СЕЙЧАС НА ЭКРАНЕ</span>
-        <button class="ov-close" id="ovCloseBtn" type="button" aria-label="Закрыть">×</button>
-      </div>
-      <div class="${clickAttr ? "clickable-card" : ""}" ${clickAttr}>
-        <div class="ov-title">${esc(hero.title_ru)}</div>
-        ${detailTxt ? `<div class="ov-detail">${esc(detailTxt)}</div>` : ""}
-      </div>
-      ${moreHtml}
-      ${footHtml}
-    `;
-    if ($("ovCloseBtn")) $("ovCloseBtn").addEventListener("click", hideLiveOverlay);
-    bindCardInspectors(ov);
-    clearTimeout(liveOverlayTimer);
-    liveOverlayTimer = setTimeout(hideLiveOverlay, 4800);
+    if (ev.kind === "condition_card" || ev.kind === "condition_discarded" || ev.kind === "condition_check" || ev.kind === "condition_reckoned") {
+      const cDef = ev.card_type === "conditions" && ev.card_id && state.cards && state.cards.conditions && state.cards.conditions[ev.card_id];
+      const kindCls = cDef ? `ep-cond-${cDef.kind}` : (ev.theme === "good" ? "ep-good" : "ep-warn");
+      const borderCls = cDef ? (cDef.kind === "boon" ? "border-good" : (cDef.kind === "obstacle" ? "border-warn" : "border-bad")) : (ev.theme === "good" ? "border-good" : "border-warn");
+      let badgeTxt = "СОСТОЯНИЕ";
+      if (ev.kind === "condition_card") badgeTxt = "ПОЛУЧЕНО СОСТОЯНИЕ";
+      else if (ev.kind === "condition_discarded") badgeTxt = "СОСТОЯНИЕ СБРОШЕНО";
+      else if (ev.kind === "condition_check") badgeTxt = ev.theme === "good" ? "ПРОВЕРКА СОСТОЯНИЯ · СБРОШЕНО" : "ПРОВЕРКА СОСТОЯНИЯ · НЕУСПЕХ";
+      else if (ev.kind === "condition_reckoned") badgeTxt = "ПРОВЕРКА СОСТОЯНИЯ";
+      const condTitle = cDef ? cDef.name_ru : ev.title_ru;
+      const condSub = cDef ? `${cDef.subtitle} · ${ev.detail_ru}` : (ev.detail_ru || "");
+      const condDesc = cDef ? cDef.description_ru : "";
+      const condReck = (cDef && cDef.reckoning_ru) ? cDef.reckoning_ru : "";
+      return {
+        badge: badgeTxt,
+        sheetCls: kindCls,
+        html: `
+          <div class="ep-card-box ${borderCls}">
+            <div class="ep-kicker">${esc(ev.icon || "СОСТОЯНИЕ")}</div>
+            <div class="ep-title">${esc(ev.title_ru)}</div>
+            ${cDef && condTitle !== ev.title_ru ? `<div class="ep-sub">Карта: <strong>${esc(condTitle)}</strong></div>` : ""}
+            ${ev.detail_ru ? `<div class="ep-outcome">${esc(ev.detail_ru)}</div>` : (condSub ? `<div class="ep-sub">${esc(condSub)}</div>` : "")}
+            ${condDesc ? `<div class="ep-effect">${esc(condDesc)}</div>` : ""}
+            ${condReck ? `<div class="ep-sub"><strong>Сброс / расплата:</strong> ${esc(condReck)}</div>` : ""}
+          </div>
+        `,
+      };
+    }
+
+    if (ev.kind === "asset_gained" || ev.kind === "artifact_gained" || ev.kind === "spell_gained") {
+      const cDef = ev.card_type && ev.card_id && state.cards && state.cards[ev.card_type] && state.cards[ev.card_type][ev.card_id];
+      const isArt = ev.kind === "artifact_gained";
+      const isSp = ev.kind === "spell_gained";
+      const sheetCls = isArt ? "ep-artifact" : (isSp ? "ep-spell" : "ep-warn");
+      const borderCls = isArt ? "border-artifact" : (isSp ? "border-spell" : "border-warn");
+      const badgeTxt = isArt ? "ПОЛУЧЕН АРТЕФАКТ" : (isSp ? "ИЗУЧЕНО ЗАКЛИНАНИЕ" : "ПОЛУЧЕН АКТИВ");
+      return {
+        badge: badgeTxt,
+        sheetCls,
+        html: `
+          <div class="ep-card-box ${borderCls}">
+            <div class="ep-kicker">${esc(cDef ? cDef.subtitle : badgeTxt)}</div>
+            <div class="ep-title">${esc(ev.title_ru)}</div>
+            ${ev.detail_ru ? `<div class="ep-sub">${esc(ev.detail_ru)}</div>` : ""}
+            ${cDef && cDef.description_ru ? `<div class="ep-effect">${esc(cDef.description_ru)}</div>` : ""}
+          </div>
+        `,
+      };
+    }
+
+    if (ev.kind === "health" || ev.kind === "sanity" || ev.kind === "doom") {
+      const bigCls = ev.theme === "bad" ? "bad" : (ev.theme === "warn" ? "warn" : "good");
+      const sheetCls = ev.theme === "bad" ? "ep-bad" : (ev.theme === "warn" ? "ep-warn" : "ep-good");
+      const borderCls = `border-${bigCls}`;
+      const badgeTxt = ev.kind === "health" ? "ИЗМЕНЕНИЕ ЗДОРОВЬЯ" : (ev.kind === "sanity" ? "ИЗМЕНЕНИЕ РАССУДКА" : "БЕЗЫСХОДНОСТЬ");
+      const parts = (ev.title_ru || "").match(/^(.*?)\s*([+-]\d+)\s*(\(.*\))$/);
+      const mainLbl = parts ? parts[1] : (ev.title_ru || "");
+      const deltaLbl = parts ? parts[2] : (ev.kind === "health" ? "❤" : (ev.kind === "sanity" ? "🧠" : "⚠"));
+      const numsLbl = parts ? parts[3] : "";
+      return {
+        badge: badgeTxt,
+        sheetCls,
+        html: `
+          <div class="ep-card-box ${borderCls}">
+            <div class="ep-delta-hero">
+              <div>
+                <div class="ep-kicker">${esc(badgeTxt)}</div>
+                <div class="ep-title">${esc(mainLbl)} ${numsLbl ? `<span class="ep-sub">${esc(numsLbl)}</span>` : ""}</div>
+              </div>
+              <span class="ep-delta-big ${bigCls}">${esc(deltaLbl)}</span>
+            </div>
+            ${ev.detail_ru ? `<div class="ep-outcome">Причина: ${esc(ev.detail_ru)}</div>` : ""}
+          </div>
+        `,
+      };
+    }
+
+    if (ev.kind === "rest") {
+      const checksHtml = (ev.checks && ev.checks.length)
+        ? ev.checks.map((ch) => `
+            <div class="ep-row-item ${esc(ch.theme || "warn")}">
+              <div class="ep-row-title">${esc(ch.title_ru)}</div>
+              ${ch.detail_ru ? `<div class="ep-row-detail">${esc(ch.detail_ru)}</div>` : ""}
+            </div>
+          `).join("")
+        : "";
+      return {
+        badge: "ОТДЫХ СЫЩИКА",
+        sheetCls: "ep-good",
+        html: `
+          <div class="ep-card-box border-good">
+            <div class="ep-kicker">ВОССТАНОВЛЕНИЕ</div>
+            <div class="ep-title">${esc(ev.title_ru)}</div>
+            ${ev.detail_ru ? `<div class="ep-outcome">${esc(ev.detail_ru)}</div>` : ""}
+            ${checksHtml ? `<div class="ep-list">${checksHtml}</div>` : ""}
+          </div>
+        `,
+      };
+    }
+
+    const isAwake = ev.kind === "awakened" || ev.kind === "inv_defeated" || ev.kind === "game_ended";
+    const sheetCls = ev.theme === "bad" ? "ep-bad" : (ev.theme === "good" ? "ep-good" : "ep-warn");
+    const borderCls = ev.theme === "bad" ? "border-bad" : (ev.theme === "good" ? "border-good" : "border-warn");
+    return {
+      badge: ev.icon || (isAwake ? "ВАЖНОЕ СОБЫТИЕ" : "СОБЫТИЕ"),
+      sheetCls,
+      html: `
+        <div class="ep-card-box ${borderCls}">
+          <div class="ep-title">${esc(ev.title_ru)}</div>
+          ${ev.detail_ru ? `<div class="ep-effect">${esc(ev.detail_ru)}</div>` : ""}
+        </div>
+      `,
+    };
+  }
+
+  function renderBatchSummaryPopupContent(ev) {
+    const rows = (ev.items || []).map((it) => {
+      if (it.kind === "mythos_card") {
+        const mcol = it.mythos_color || "yellow";
+        const fx = (it.effects_ru && it.effects_ru.length) ? it.effects_ru.join(" ") : "";
+        return `<div class="ep-row-item clickable-card" style="border-left-color:${mcol === "green" ? "#4fc47a" : (mcol === "blue" ? "#5fa0f2" : "#e0b04f")}" data-card-type="mythos" data-card-id="${esc(it.card_id)}">
+          <div class="ep-row-title">🃏 ${esc(it.title_ru)} <span class="muted small">(${esc(it.detail_ru || "")})</span></div>
+          ${fx ? `<div class="ep-row-detail">${esc(fx)}</div>` : ""}
+        </div>`;
+      }
+      const clickAttr = (it.card_type && it.card_id) ? `data-card-type="${esc(it.card_type)}" data-card-id="${esc(it.card_id)}"` : "";
+      return `<div class="ep-row-item ${esc(it.theme || "")}${clickAttr ? " clickable-card" : ""}" ${clickAttr}>
+        <div class="ep-row-title">${esc(it.title_ru)}</div>
+        ${it.detail_ru ? `<div class="ep-row-detail">${esc(it.detail_ru)}</div>` : ""}
+      </div>`;
+    }).join("");
+    return {
+      badge: `СОБЫТИЯ ХОДА (${(ev.items || []).length})`,
+      sheetCls: "ep-warn",
+      html: `
+        <div class="ep-title" style="font-size:16px">Что произошло за этот ход</div>
+        <div class="ep-list">${rows}</div>
+      `,
+    };
+  }
+
+  function renderCurrentEventPopup() {
+    const m = $("eventPopupModal");
+    if (!m) return;
+    if (!state.eventQueue.length) {
+      m.classList.add("hidden");
+      return;
+    }
+    const ev = state.eventQueue[0];
+    const total = state.eventQueue.length;
+    const rendered = ev.kind === "batch_summary"
+      ? renderBatchSummaryPopupContent(ev)
+      : renderSingleEventPopupContent(ev);
+
+    const sheet = $("eventPopupSheet");
+    sheet.className = `modal-sheet event-popup-sheet ${rendered.sheetCls || ""}`;
+    $("eventPopupBadge").textContent = rendered.badge || "СОБЫТИЕ";
+
+    const counterEl = $("eventPopupCounter");
+    if (total > 1) {
+      counterEl.textContent = `Ещё ${total - 1} в очереди`;
+      counterEl.classList.remove("hidden");
+    } else {
+      counterEl.classList.add("hidden");
+    }
+
+    $("eventPopupBody").innerHTML = rendered.html;
+    bindCardInspectors($("eventPopupBody"));
+
+    const cardBtn = $("btnEventPopupCard");
+    if (ev.card_type && ev.card_id && ev.kind !== "batch_summary") {
+      cardBtn.classList.remove("hidden");
+      cardBtn.onclick = () => showCardModal(ev.card_type, ev.card_id, ev.card_copies || "");
+    } else {
+      cardBtn.classList.add("hidden");
+      cardBtn.onclick = null;
+    }
+
+    const skipAllBtn = $("btnEventPopupSkipAll");
+    if (total > 1) skipAllBtn.classList.remove("hidden");
+    else skipAllBtn.classList.add("hidden");
+
+    $("btnEventPopupOk").textContent = total > 1 ? "ОК (далее)" : "ОК";
+    m.classList.remove("hidden");
   }
 
   function appendLogLines(lines, reset = false) {
@@ -131,13 +389,13 @@
   function appendVisualEvents(evs, reset = false) {
     if (reset) {
       state.recentVisualEvents = [];
-      hideLiveOverlay();
+      closeEventPopupAll();
     }
     if (Array.isArray(evs) && evs.length) {
       const tagged = evs.map((e, idx) => ({ ...e, _fresh: !reset && idx >= evs.length - 4 }));
       // Newest events at the very front
       state.recentVisualEvents = [...tagged.reverse(), ...state.recentVisualEvents].slice(0, 16);
-      if (!reset) showLiveEventOverlay(evs);
+      if (!reset) enqueueEventPopups(evs);
     }
   }
 
@@ -1494,13 +1752,33 @@
       renderLog();
     });
 
+    $("btnEventPopupOk").addEventListener("click", advanceEventPopup);
+    $("btnEventPopupClose").addEventListener("click", closeEventPopupAll);
+    $("btnEventPopupSkipAll").addEventListener("click", closeEventPopupAll);
+
     document.querySelectorAll("[data-close]").forEach((b) => {
       b.addEventListener("click", () => $(b.dataset.close).classList.add("hidden"));
     });
     document.querySelectorAll(".modal").forEach((m) => {
       m.addEventListener("click", (ev) => {
-        if (ev.target === m) m.classList.add("hidden");
+        if (ev.target === m) {
+          if (m.id === "eventPopupModal") closeEventPopupAll();
+          else m.classList.add("hidden");
+        }
       });
+    });
+    document.addEventListener("keydown", (ev) => {
+      if (ev.key === "Escape") {
+        if (!$("cardModal").classList.contains("hidden")) {
+          $("cardModal").classList.add("hidden");
+        } else if (!$("eventPopupModal").classList.contains("hidden")) {
+          closeEventPopupAll();
+        }
+      } else if (ev.key === "Enter" && $("cardModal").classList.contains("hidden") && !$("eventPopupModal").classList.contains("hidden")) {
+        if (document.activeElement && document.activeElement.tagName === "INPUT") return;
+        ev.preventDefault();
+        advanceEventPopup();
+      }
     });
     $("mapTabs").querySelectorAll("[data-space]").forEach((b) => {
       b.addEventListener("click", () => {

@@ -193,8 +193,28 @@
     </div>
   </div>
 
+  <!-- MODAL: Intermediate Event / Drawn Card Popup (stays until OK or X) -->
+  <div class="modal event-popup-modal hidden" id="eventPopupModal" role="dialog" aria-modal="true" aria-labelledby="eventPopupTitle">
+    <div class="modal-sheet event-popup-sheet" id="eventPopupSheet">
+      <div class="modal-head event-popup-head">
+        <div class="event-popup-badges">
+          <span class="badge badge-gold" id="eventPopupBadge">СОБЫТИЕ</span>
+          <span class="badge event-popup-counter hidden" id="eventPopupCounter"></span>
+        </div>
+        <button class="event-popup-x" id="btnEventPopupClose" type="button" aria-label="Закрыть" title="Закрыть">×</button>
+      </div>
+      <div class="event-popup-body" id="eventPopupBody"></div>
+      <div class="modal-foot event-popup-foot">
+        <button class="btn btn-ghost btn-sm hidden" id="btnEventPopupCard" type="button">Открыть карточку</button>
+        <div class="event-popup-actions">
+          <button class="btn btn-ghost btn-sm hidden" id="btnEventPopupSkipAll" type="button">Закрыть все</button>
+          <button class="btn btn-gold event-popup-ok" id="btnEventPopupOk" type="button">ОК</button>
+        </div>
+      </div>
+    </div>
+  </div>
+
   <div class="card-tooltip hidden" id="cardTooltip"></div>
-  <div class="live-event-overlay hidden" id="liveEventOverlay" role="status" aria-live="polite"></div>
   <div class="toast hidden" id="toast"></div>
   <script src="/app.js"></script>
 </body>

@@ -35,6 +35,16 @@ class TestWebUiAndApi(unittest.TestCase):
         total_locs = len(m["cities"]) + len(m["wilds"]) + len(m["seas"])
         self.assertEqual(36, total_locs)
         self.assertTrue(m["current_location"]["is_here"])
+        # Verify SVG geographic board data: every location has valid (x, y) coordinates and roads are exposed
+        all_locs = m["cities"] + m["wilds"] + m["seas"]
+        for loc in all_locs:
+            self.assertIsInstance(loc["x"], int)
+            self.assertIsInstance(loc["y"], int)
+            self.assertTrue(0 <= loc["x"] <= 1000 and 0 <= loc["y"] <= 560)
+        self.assertGreaterEqual(len(m["roads"]), 40)
+        self.assertTrue(any(r["route_type"] == "train" for r in m["roads"]))
+        self.assertTrue(any(r["route_type"] == "ship" for r in m["roads"]))
+        self.assertTrue(any(r["route_type"] == "uncharted" for r in m["roads"]))
 
     def test_ask_to_dict_serializes_choice_yesno_and_die_reroll(self) -> None:
         c = ask_to_dict(AskChoice("Куда?", (ChoiceOption("A", "Вариант А"),), kind="move"))

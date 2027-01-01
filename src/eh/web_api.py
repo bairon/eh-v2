@@ -7,6 +7,7 @@ from typing import Any
 
 from .bot import SoloBot
 from .choices import Ask, AskChoice, AskDieReroll, AskYesNo
+from .data.board import BOARD_COORDS, PORTAL_OMEN_BY_LOCATION
 from .data.investigators import INVESTIGATORS
 from .engine import GameCtx, GameEngine
 from .game_logger import GameLogger, default_log_dir
@@ -180,11 +181,16 @@ def map_payload(ctx: GameCtx) -> dict[str, Any]:
             hops = len(path_steps)
             hop_word = "переход" if hops == 1 else ("перехода" if 2 <= hops <= 4 else "переходов")
             path_summary = f"Маршрут ({hops} {hop_word}): " + " -> ".join(step_strs)
+        coords = BOARD_COORDS.get(loc_id, (500, 280))
+        portal_omen = PORTAL_OMEN_BY_LOCATION.get(loc_id)
         return {
             "id": loc_id,
             "name_ru": loc.name_ru,
             "space": loc.space,
             "space_ru": SPACE_RU.get(loc.space, loc.space),
+            "x": coords[0],
+            "y": coords[1],
+            "portal_omen": portal_omen,
             "is_here": loc_id == inv.location,
             "investigators": invs_by_loc.get(loc_id, []),
             "gates": gates_by_loc.get(loc_id, []),
@@ -206,10 +212,32 @@ def map_payload(ctx: GameCtx) -> dict[str, Any]:
     cities = [_loc_entry(lid) for lid, loc in ctx.catalog.locations.items() if loc.space == "city"]
     wilds = [_loc_entry(lid) for lid, loc in ctx.catalog.locations.items() if loc.space == "wild"]
     seas = [_loc_entry(lid) for lid, loc in ctx.catalog.locations.items() if loc.space == "sea"]
+
+    # Deduplicated undirected roads across all 36 board locations for SVG world map
+    roads: list[dict[str, Any]] = []
+    seen_edges: set[tuple[str, str, str]] = set()
+    for lid, loc in ctx.catalog.locations.items():
+        for nid, rtype in loc.neighbors().items():
+            a, b = (lid, nid) if lid < nid else (nid, lid)
+            key = (a, b, rtype)
+            if key in seen_edges:
+                continue
+            seen_edges.add(key)
+            ca = BOARD_COORDS.get(a, (500, 280))
+            cb = BOARD_COORDS.get(b, (500, 280))
+            wrap = abs(ca[0] - cb[0]) > 620
+            roads.append({
+                "from": a,
+                "to": b,
+                "route_type": rtype,
+                "wrap": wrap,
+            })
+
     return {
         "cities": cities,
         "wilds": wilds,
         "seas": seas,
+        "roads": roads,
         "current_location": _loc_entry(inv.location),
         "free_move_available": free_left,
         "tickets": list(inv.tickets),

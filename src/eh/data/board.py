@@ -83,3 +83,48 @@ PORTAL_OMEN_BY_LOCATION: dict[str, str] = {
     "istanbul": "green",
     "rome": "red",
 }
+
+# Geographic (x, y) coordinates on a 1000x560 SVG board matching official Eldritch Horror game-field.png
+BOARD_COORDS: dict[str, tuple[int, int]] = {
+    # North America
+    "location01": (76, 140),       # Аляска
+    "location04": (192, 146),      # Северо-Западная глушь
+    "sanfrancisco": (148, 248),    # Сан-Франциско
+    "location02": (58, 282),       # Тихий океан (запад)
+    "location05": (232, 212),      # Средний Запад
+    "arkham": (326, 186),          # Аркхэм
+    "location06": (206, 286),      # Центральная Америка
+    "location08": (290, 268),      # Карибское море
+    "location07": (252, 352),      # Панама
+    "amazon": (332, 392),          # Амазонка
+    # South America & South Pacific
+    "buenosaires": (342, 474),     # Буэнос-Айрес
+    "location03": (122, 452),      # Южная часть Тихого океана
+    # Europe & North Atlantic
+    "location09": (342, 114),      # Гренландия
+    "london": (420, 170),          # Лондон
+    "location13": (500, 100),      # Северное море
+    "rome": (486, 238),            # Рим
+    "location14": (558, 160),      # Восточная Европа
+    "istanbul": (622, 224),       # Стамбул
+    # Africa & South Atlantic / Antarctica
+    "location10": (426, 298),      # Западная Африка
+    "pyramids": (546, 294),        # Пирамиды
+    "africa": (544, 378),          # Сердце Африки
+    "location11": (440, 470),      # Южная Атлантика
+    "location15": (572, 466),      # Южная Африка
+    "location12": (394, 532),      # Море Уэдделла
+    "antarctica": (636, 532),     # Антарктика
+    # Asia & Oceania
+    "location16": (690, 158),      # Западная Сибирь
+    "tunguska": (776, 178),        # Тунгуска
+    "location19": (894, 166),      # Дальний Восток
+    "tokyo": (932, 272),           # Токио
+    "shanghai": (824, 288),        # Шанхай
+    "himalayas": (742, 262),       # Гималаи
+    "location17": (682, 322),      # Индия
+    "location20": (816, 366),      # Юго-Восточная Азия
+    "location18": (730, 448),      # Индийский океан
+    "location21": (890, 396),      # Австралийская глушь
+    "sydney": (924, 478),          # Сидней
+}

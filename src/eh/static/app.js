@@ -7,6 +7,8 @@
     logNewestFirst: true,
     rerollMode: null, // "free" | "clue"
     mapFilter: "all",
+    mapView: "board", // "board" | "list"
+    mapZoom: 1,
     selectedLocId: null,
     setup: {
       ancient_id: "azathoth",
@@ -461,6 +463,26 @@
   }
 
   // --- World Map Modal ---
+  // --- World Map Modal (Geographic SVG Board + List) ---
+  const SHORT_NAMES_RU = {
+    location01: "Аляска", location02: "Тихий ок. (З)", location03: "Юж. Тих. ок.",
+    location04: "Сев.-Зап. глушь", location05: "Сред. Запад", location06: "Центр. Ам.",
+    location07: "Панама", location08: "Кариб. море", location09: "Гренландия",
+    location10: "Зап. Африка", location11: "Юж. Атл.", location12: "Море Уэдд.",
+    location13: "Сев. море", location14: "Вост. Европа", location15: "Юж. Африка",
+    location16: "Зап. Сибирь", location17: "Индия", location18: "Инд. океан",
+    location19: "Дальн. Восток", location20: "Юго-Вост. Азия", location21: "Австр. глушь",
+    rome: "Рим", london: "Лондон", istanbul: "Стамбул", buenosaires: "Буэнос-Айрес",
+    arkham: "Аркхэм", sanfrancisco: "Сан-Франциско", antarctica: "Антарктика",
+    tunguska: "Тунгуска", tokyo: "Токио", pyramids: "Пирамиды", himalayas: "Гималаи",
+    africa: "Сердце Африки", sydney: "Сидней", amazon: "Амазонка", shanghai: "Шанхай",
+  };
+
+  const PORTAL_STROKE = { red: "#e0625e", blue: "#5ca0f2", green: "#52c47a" };
+  const PORTAL_FILL = { red: "#2d191e", blue: "#14233d", green: "#122b20" };
+  const PORTAL_BADGE_BG = { green: "#2f9e5b", blue: "#3b7dd8", red: "#cc4545" };
+  const PORTAL_SHORT = { green: "зел", blue: "син", red: "крс" };
+
   function openMapModal(focusLocId = null) {
     if (focusLocId) {
       state.selectedLocId = focusLocId;
@@ -469,6 +491,224 @@
     }
     $("mapModal").classList.remove("hidden");
     refreshMap().catch((e) => showToast(e.message));
+  }
+
+  function renderSvgWorldMap(m, selLoc) {
+    const allLocs = [...m.cities, ...m.wilds, ...m.seas];
+    const byId = {};
+    allLocs.forEach((l) => { byId[l.id] = l; });
+
+    // Highlight edges along shortest route from current location to selected target
+    const pathEdgeKeys = new Set();
+    if (selLoc && selLoc.path_from_here && selLoc.path_from_here.length) {
+      let prevId = m.current_location.id;
+      selLoc.path_from_here.forEach((step) => {
+        const a = prevId < step.id ? prevId : step.id;
+        const b = prevId < step.id ? step.id : prevId;
+        pathEdgeKeys.add(`${a}|${b}`);
+        prevId = step.id;
+      });
+    }
+
+    const roadColor = { train: "#e07a5f", ship: "#5fa8f5", uncharted: "#e2b857" };
+    let roadsSvg = "";
+    let highlightRoadsSvg = "";
+
+    (m.roads || []).forEach((r) => {
+      const a = byId[r.from];
+      const b = byId[r.to];
+      if (!a || !b) return;
+      const key = r.from < r.to ? `${r.from}|${r.to}` : `${r.to}|${r.from}`;
+      const isPath = pathEdgeKeys.has(key);
+      const col = isPath ? "#5ef2c8" : (roadColor[r.route_type] || "#8f9db8");
+      const sw = isPath ? 4.2 : 2.1;
+      const dash = r.route_type === "uncharted" ? (isPath ? "7,4" : "5,4") : "";
+      const op = isPath ? 1 : 0.85;
+      let el = "";
+      if (r.wrap) {
+        // Clean ocean wrap arcs across Bering Strait & Pacific so lines never slash across continents
+        if ((r.from === "location01" && r.to === "location19") || (r.from === "location19" && r.to === "location01")) {
+          el = `<path d="M${a.x} ${a.y - 10} Q ${a.x} 26 490 22 Q ${b.x} 26 ${b.x} ${b.y - 10}" fill="none" stroke="${col}" stroke-width="${sw}" stroke-dasharray="${dash}" opacity="${op}" />`;
+        } else if (r.from === "location02" || r.to === "location02") {
+          const other = r.from === "location02" ? b : a;
+          el = `<path d="M${a.x} ${a.y} Q 18 485 490 506 Q 978 502 ${other.x} ${other.y}" fill="none" stroke="${col}" stroke-width="${sw}" stroke-dasharray="${dash}" opacity="${op}" />`;
+        } else if (r.from === "location03" || r.to === "location03") {
+          const other = r.from === "location03" ? b : a;
+          el = `<path d="M${a.x} ${a.y} Q 95 526 495 530 Q 945 526 ${other.x} ${other.y}" fill="none" stroke="${col}" stroke-width="${sw}" stroke-dasharray="${dash}" opacity="${op}" />`;
+        } else {
+          return;
+        }
+      } else {
+        el = `<line x1="${a.x}" y1="${a.y}" x2="${b.x}" y2="${b.y}" stroke="${col}" stroke-width="${sw}" stroke-dasharray="${dash}" opacity="${op}" stroke-linecap="round" />`;
+      }
+      if (isPath) highlightRoadsSvg += el;
+      else roadsSvg += el;
+    });
+
+    let nodesSvg = "";
+    allLocs.forEach((loc) => {
+      const x = loc.x;
+      const y = loc.y;
+      const shortName = SHORT_NAMES_RU[loc.id] || loc.name_ru;
+      const isSelected = selLoc && loc.id === selLoc.id;
+      const isHere = loc.is_here;
+      const isRumor = loc.is_rumor_target;
+      const isNb = loc.is_neighbor;
+
+      let shapeSvg = "";
+      let strokeCol = "#4b5d7a";
+      let fillCol = "#172236";
+      let sw = 2;
+      let textCol = "#e7ecf5";
+      let w = 92, h = 28;
+
+      if (loc.space === "city") {
+        w = 96; h = 30;
+        if (loc.portal_omen && PORTAL_STROKE[loc.portal_omen]) {
+          strokeCol = PORTAL_STROKE[loc.portal_omen];
+          fillCol = PORTAL_FILL[loc.portal_omen];
+        } else {
+          strokeCol = "#889cc0";
+          fillCol = "#1b263b";
+        }
+      } else if (loc.space === "wild") {
+        w = 88; h = 26;
+        strokeCol = "#46a373";
+        fillCol = "#122922";
+      } else {
+        w = 84; h = 26;
+        strokeCol = "#4d96e8";
+        fillCol = "#102440";
+      }
+
+      if (isRumor) {
+        strokeCol = "#ff4f7b";
+        fillCol = "#3d1525";
+        sw = 3;
+      } else if (isHere) {
+        strokeCol = "#f2cf78";
+        fillCol = "#3a2f16";
+        sw = 3;
+        textCol = "#fff6d6";
+      } else if (isNb) {
+        strokeCol = "#48b8a8";
+        sw = 2.4;
+      }
+
+      if (loc.space === "city") {
+        // Arch-topped city card like official game board
+        shapeSvg = `<rect class="svg-shape" x="${x - w / 2}" y="${y - h / 2}" width="${w}" height="${h}" rx="8" fill="${fillCol}" stroke="${strokeCol}" stroke-width="${sw}" />`;
+      } else if (loc.space === "wild") {
+        // Octagonal / chamfered green wilderness token
+        const hw = w / 2, hh = h / 2, c = 6;
+        const pts = `${x - hw + c},${y - hh} ${x + hw - c},${y - hh} ${x + hw},${y} ${x + hw - c},${y + hh} ${x - hw + c},${y + hh} ${x - hw},${y}`;
+        shapeSvg = `<polygon class="svg-shape" points="${pts}" fill="${fillCol}" stroke="${strokeCol}" stroke-width="${sw}" />`;
+      } else {
+        // Sea oval/pill wheel
+        shapeSvg = `<rect class="svg-shape" x="${x - w / 2}" y="${y - h / 2}" width="${w}" height="${h}" rx="${h / 2}" fill="${fillCol}" stroke="${strokeCol}" stroke-width="${sw}" />`;
+      }
+
+      // Active badges placed cleanly around node without hiding the name
+      let badgesSvg = "";
+      if (isHere) {
+        const invTag = loc.investigators.map((i) => i.first_name).join(",") || "ВЫ";
+        const tw = Math.max(46, invTag.length * 7 + 12);
+        badgesSvg += `<g transform="translate(${x}, ${y - h / 2 - 13})">
+          <rect x="${-tw / 2}" y="-10" width="${tw}" height="17" rx="8" fill="#d8b25c" stroke="#fff0c2" stroke-width="1.2" />
+          <text x="0" y="2" text-anchor="middle" font-size="10.5" font-weight="800" fill="#10141d">${esc(invTag)}</text>
+        </g>`;
+      } else if (loc.investigators.length) {
+        const invTag = loc.investigators.map((i) => i.first_name).join(",");
+        const tw = Math.max(46, invTag.length * 7 + 12);
+        badgesSvg += `<g transform="translate(${x}, ${y - h / 2 - 13})">
+          <rect x="${-tw / 2}" y="-10" width="${tw}" height="17" rx="8" fill="#d8b25c" stroke="#fff0c2" stroke-width="1.2" />
+          <text x="0" y="2" text-anchor="middle" font-size="10" font-weight="800" fill="#10141d">${esc(invTag)}</text>
+        </g>`;
+      }
+
+      if (isRumor) {
+        badgesSvg += `<g transform="translate(${x + w / 2 - 4}, ${y - h / 2 - 8})">
+          <rect x="-22" y="-9" width="44" height="15" rx="5" fill="#d92654" stroke="#ffd0dc" stroke-width="1" />
+          <text x="0" y="2" text-anchor="middle" font-size="9.5" font-weight="800" fill="#fff">СЛУХ</text>
+        </g>`;
+      }
+
+      // Bottom mini-markers row: Gate, Monster, Clue, Mystery, Expedition
+      const mini = [];
+      loc.gates.forEach((g) => {
+        const bg = PORTAL_BADGE_BG[g.omen] || "#cc4545";
+        mini.push({ txt: `В:${PORTAL_SHORT[g.omen] || g.omen.slice(0, 3)}`, w: 32, bg, fg: "#fff" });
+      });
+      if (loc.monsters.length) mini.push({ txt: `М:${loc.monsters.length}`, w: 24, bg: "#d97a29", fg: "#fff" });
+      if (loc.has_clue) mini.push({ txt: "У", w: 17, bg: "#2b9e8f", fg: "#fff" });
+      if (loc.is_mystery_target) mini.push({ txt: "ТАЙНА", w: 40, bg: "#8e52d9", fg: "#fff" });
+      if (loc.is_expedition) mini.push({ txt: "ЭКСП", w: 34, bg: "#3d7cc9", fg: "#fff" });
+
+      if (mini.length) {
+        const totW = mini.reduce((acc, mIt) => acc + mIt.w + 3, -3);
+        let mx = x - totW / 2;
+        const my = y + h / 2 + 3;
+        mini.forEach((mIt) => {
+          badgesSvg += `<g transform="translate(${mx}, ${my})">
+            <rect x="0" y="0" width="${mIt.w}" height="14" rx="4" fill="${mIt.bg}" stroke="#0b101a" stroke-width="1" />
+            <text x="${mIt.w / 2}" y="10" text-anchor="middle" font-size="9" font-weight="700" fill="${mIt.fg}">${esc(mIt.txt)}</text>
+          </g>`;
+          mx += mIt.w + 3;
+        });
+      }
+
+      nodesSvg += `<g class="svg-loc ${isSelected ? "selected" : ""}" data-svg-loc="${esc(loc.id)}" transform="translate(0,0)">
+        <title>${esc(loc.name_ru)} (${esc(loc.space_ru)})</title>
+        ${shapeSvg}
+        <text x="${x}" y="${y + 4}" text-anchor="middle" font-size="10.5" font-weight="${isHere || isRumor ? 800 : 600}" fill="${textCol}" pointer-events="none">${esc(shortName)}</text>
+        ${badgesSvg}
+      </g>`;
+    });
+
+    return `
+      <svg viewBox="0 0 1000 560" xmlns="http://www.w3.org/2000/svg">
+        <!-- Subtle geographic continent backdrop -->
+        <g opacity="0.16" fill="#5a759e" stroke="#7fa2cf" stroke-width="1.2">
+          <!-- North America -->
+          <path d="M40 115 L165 100 L280 115 L325 175 L275 255 L220 278 L150 255 L70 215 Z" />
+          <!-- Greenland -->
+          <path d="M295 85 L375 78 L362 142 L308 148 Z" />
+          <!-- South America -->
+          <path d="M242 345 L335 350 L382 415 L345 510 L295 495 L275 405 Z" />
+          <!-- Europe -->
+          <path d="M390 132 L535 118 L568 195 L490 248 L405 225 Z" />
+          <!-- Africa -->
+          <path d="M418 268 L568 255 L622 345 L580 482 L508 476 L422 348 Z" />
+          <!-- Eurasia / Asia -->
+          <path d="M545 125 L920 128 L952 275 L848 375 L725 342 L648 232 L555 208 Z" />
+          <!-- Australia -->
+          <path d="M835 385 L955 388 L958 498 L855 502 L825 442 Z" />
+          <!-- Antarctica strip -->
+          <path d="M330 518 L940 514 L940 556 L330 556 Z" />
+        </g>
+        <!-- Ocean watermarks -->
+        <g fill="#456289" opacity="0.45" font-size="11" font-weight="700" letter-spacing="2">
+          <text x="64" y="372" text-anchor="middle">ТИХИЙ ОКЕАН</text>
+          <text x="394" y="382" text-anchor="middle">АТЛАНТИКА</text>
+          <text x="728" y="402" text-anchor="middle">ИНДИЙСКИЙ ОКЕАН</text>
+        </g>
+        <!-- Roads: base + highlighted path -->
+        <g>${roadsSvg}</g>
+        <g>${highlightRoadsSvg}</g>
+        <!-- 36 Location Nodes -->
+        <g>${nodesSvg}</g>
+      </svg>
+    `;
+  }
+
+  function applyMapZoom() {
+    const wrap = $("mapSvgWrap");
+    if (!wrap) return;
+    const pct = Math.round(state.mapZoom * 100);
+    wrap.style.width = pct + "%";
+    $("mapZoomGroup").querySelectorAll("[data-map-zoom]").forEach((b) => {
+      b.classList.toggle("active", Math.abs(Number(b.dataset.mapZoom) - state.mapZoom) < 0.05);
+    });
   }
 
   function renderMapModal() {
@@ -483,51 +723,77 @@
       : "";
     $("mapCurrentHint").textContent = `Вы в локации: ${cur.name_ru} (${cur.space_ru}) · ${moveStatus}${rumorBanner}`;
 
-    const groups = [];
-    if (state.mapFilter === "all" || state.mapFilter === "city") groups.push(["Города (" + m.cities.length + ")", m.cities]);
-    if (state.mapFilter === "all" || state.mapFilter === "wild") groups.push(["Глушь (" + m.wilds.length + ")", m.wilds]);
-    if (state.mapFilter === "all" || state.mapFilter === "sea") groups.push(["Море (" + m.seas.length + ")", m.seas]);
-
-    $("mapBody").innerHTML = groups.map(([title, locs]) => `
-      <div>
-        <div class="map-group-title">${esc(title)}</div>
-        <div class="map-grid">
-          ${locs.map((loc) => {
-            const cls = [
-              "loc-tile",
-              loc.is_here ? "here" : "",
-              loc.is_rumor_target ? "has-rumor" : "",
-              loc.is_neighbor ? "reachable" : "",
-              loc.id === state.selectedLocId ? "selected" : "",
-            ].filter(Boolean).join(" ");
-            const badges = [];
-            loc.investigators.forEach((i) => badges.push(`<span class="lbadge lb-inv">${esc(i.first_name)}</span>`));
-            if (loc.is_rumor_target) badges.push(`<span class="lbadge lb-rumor">СЛУХ: ${esc(loc.rumor_name_ru || "активен")}</span>`);
-            loc.gates.forEach((g) => badges.push(`<span class="lbadge lb-gate">ВРАТА:${esc(g.omen_ru.slice(0, 3))}</span>`));
-            if (loc.monsters.length) badges.push(`<span class="lbadge lb-mon">М:${loc.monsters.length}</span>`);
-            if (loc.has_clue) badges.push(`<span class="lbadge lb-clue">УЛИКА</span>`);
-            if (loc.is_mystery_target) badges.push(`<span class="lbadge lb-myst">ТАЙНА</span>`);
-            if (loc.is_expedition) badges.push(`<span class="lbadge lb-exp">ЭКСП</span>`);
-            if (loc.is_neighbor && loc.neighbor_route) badges.push(`<span class="lbadge">${esc(loc.neighbor_route)}</span>`);
-            return `<button class="${cls}" data-loc-id="${esc(loc.id)}" type="button">
-              <span class="loc-name">${esc(loc.name_ru)}</span>
-              ${badges.length ? `<span class="loc-badges">${badges.join("")}</span>` : ""}
-            </button>`;
-          }).join("")}
-        </div>
-      </div>
-    `).join("");
-
-    $("mapBody").querySelectorAll("[data-loc-id]").forEach((btn) => {
-      btn.addEventListener("click", () => {
-        state.selectedLocId = btn.dataset.locId;
-        renderMapModal();
-      });
+    const isBoard = state.mapView === "board";
+    $("mapBoardPane").classList.toggle("hidden", !isBoard);
+    $("mapZoomGroup").classList.toggle("hidden", !isBoard);
+    $("mapListPane").classList.toggle("hidden", isBoard);
+    $("mapViewTabs").querySelectorAll("[data-map-view]").forEach((b) => {
+      b.classList.toggle("active", b.dataset.mapView === state.mapView);
     });
 
-    // Inspector for selected location
     const allLocs = [...m.cities, ...m.wilds, ...m.seas];
     const sel = allLocs.find((l) => l.id === state.selectedLocId) || cur;
+
+    if (isBoard) {
+      $("mapSvgWrap").innerHTML = renderSvgWorldMap(m, sel);
+      applyMapZoom();
+      $("mapSvgWrap").querySelectorAll("[data-svg-loc]").forEach((g) => {
+        g.addEventListener("click", () => {
+          state.selectedLocId = g.dataset.svgLoc;
+          renderMapModal();
+        });
+      });
+    } else {
+      const groups = [];
+      if (state.mapFilter === "all" || state.mapFilter === "city") groups.push(["Города (" + m.cities.length + ")", m.cities]);
+      if (state.mapFilter === "all" || state.mapFilter === "wild") groups.push(["Глушь (" + m.wilds.length + ")", m.wilds]);
+      if (state.mapFilter === "all" || state.mapFilter === "sea") groups.push(["Море (" + m.seas.length + ")", m.seas]);
+
+      $("mapBody").innerHTML = groups.map(([title, locs]) => `
+        <div>
+          <div class="map-group-title">${esc(title)}</div>
+          <div class="map-grid">
+            ${locs.map((loc) => {
+              const cls = [
+                "loc-tile",
+                loc.is_here ? "here" : "",
+                loc.is_rumor_target ? "has-rumor" : "",
+                loc.is_neighbor ? "reachable" : "",
+                loc.id === state.selectedLocId ? "selected" : "",
+              ].filter(Boolean).join(" ");
+              const badges = [];
+              loc.investigators.forEach((i) => badges.push(`<span class="lbadge lb-inv">${esc(i.first_name)}</span>`));
+              if (loc.is_rumor_target) badges.push(`<span class="lbadge lb-rumor">СЛУХ: ${esc(loc.rumor_name_ru || "активен")}</span>`);
+              loc.gates.forEach((g) => badges.push(`<span class="lbadge lb-gate">ВРАТА:${esc(g.omen_ru.slice(0, 3))}</span>`));
+              if (loc.monsters.length) badges.push(`<span class="lbadge lb-mon">М:${loc.monsters.length}</span>`);
+              if (loc.has_clue) badges.push(`<span class="lbadge lb-clue">УЛИКА</span>`);
+              if (loc.is_mystery_target) badges.push(`<span class="lbadge lb-myst">ТАЙНА</span>`);
+              if (loc.is_expedition) badges.push(`<span class="lbadge lb-exp">ЭКСП</span>`);
+              if (loc.is_neighbor && loc.neighbor_route) badges.push(`<span class="lbadge">${esc(loc.neighbor_route)}</span>`);
+              return `<button class="${cls}" data-loc-id="${esc(loc.id)}" type="button">
+                <span class="loc-name">${esc(loc.name_ru)}</span>
+                ${badges.length ? `<span class="loc-badges">${badges.join("")}</span>` : ""}
+              </button>`;
+            }).join("")}
+          </div>
+        </div>
+      `).join("");
+
+      $("mapBody").querySelectorAll("[data-loc-id]").forEach((btn) => {
+        btn.addEventListener("click", () => {
+          state.selectedLocId = btn.dataset.locId;
+          renderMapModal();
+        });
+      });
+      if (sel && sel.id) {
+        const targetTile = $("mapBody").querySelector(`[data-loc-id="${sel.id}"]`);
+        if (targetTile) {
+          setTimeout(() => targetTile.scrollIntoView({ behavior: "smooth", block: "center" }), 30);
+        }
+      }
+    }
+
+    // Inspector for selected location
     const monStr = sel.monsters.length ? sel.monsters.map((x) => `${esc(x.name_ru)} (ст.${x.toughness_left})`).join(", ") : "нет";
     const gateStr = sel.gates.length ? sel.gates.map((x) => esc(x.omen_ru)).join(", ") : "нет";
     const nbStr = sel.neighbors.map((n) => {
@@ -558,12 +824,6 @@
       <div>Врата: ${gateStr} · Монстры: ${monStr} · Улика на поле: ${sel.has_clue ? "есть" : "нет"}</div>
       <div class="muted">Соседи: ${nbStr}</div>
     `;
-    if (sel && sel.id) {
-      const targetTile = $("mapBody").querySelector(`[data-loc-id="${sel.id}"]`);
-      if (targetTile) {
-        setTimeout(() => targetTile.scrollIntoView({ behavior: "smooth", block: "center" }), 30);
-      }
-    }
   }
 
   // --- New Game Setup Modal ---
@@ -814,6 +1074,18 @@
         state.mapFilter = b.dataset.space;
         $("mapTabs").querySelectorAll("[data-space]").forEach((x) => x.classList.toggle("active", x === b));
         renderMapModal();
+      });
+    });
+    $("mapViewTabs").querySelectorAll("[data-map-view]").forEach((b) => {
+      b.addEventListener("click", () => {
+        state.mapView = b.dataset.mapView;
+        renderMapModal();
+      });
+    });
+    $("mapZoomGroup").querySelectorAll("[data-map-zoom]").forEach((b) => {
+      b.addEventListener("click", () => {
+        state.mapZoom = Number(b.dataset.mapZoom) || 1;
+        applyMapZoom();
       });
     });
   }

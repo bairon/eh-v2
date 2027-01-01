@@ -655,6 +655,48 @@ h3 { margin: 12px 0 8px; font-size: 14px; color: var(--gold); }
 .lb-exp { color: #aac9ff; border-color: rgba(91, 146, 229, 0.5); }
 
 .loc-inspector { background: var(--bg-card); font-size: 13px; display: flex; flex-direction: column; gap: 6px; }
+.map-modal-sheet { max-width: 1120px; }
+.map-svg-scroll {
+  width: 100%;
+  overflow: auto;
+  background: radial-gradient(circle at 50% 45%, #121e33 0%, #0a101c 100%);
+  border: 1px solid var(--border);
+  border-radius: 12px;
+  -webkit-overflow-scrolling: touch;
+}
+.map-svg-wrap {
+  width: 100%;
+  min-width: 100%;
+  transition: width 0.18s ease;
+}
+.map-svg-wrap svg {
+  display: block;
+  width: 100%;
+  height: auto;
+  user-select: none;
+}
+.map-legend {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px 14px;
+  padding: 6px 4px 2px;
+  font-size: 12px;
+  color: var(--muted);
+}
+.leg-item { display: inline-flex; align-items: center; gap: 6px; }
+.leg-line { display: inline-block; width: 22px; height: 0; border-top: 3px solid; }
+.leg-train { border-color: #e07a5f; }
+.leg-ship { border-color: #5fa8f5; }
+.leg-uncharted { border-top-style: dashed; border-color: #e2b857; }
+.leg-dot { display: inline-block; width: 11px; height: 11px; border-radius: 3px; border: 2px solid; }
+.leg-city { background: #1a253b; border-color: #e0625e; }
+.leg-wild { background: #152b23; border-color: #46a373; border-radius: 50%; }
+.leg-sea { background: #102440; border-color: #4d96e8; border-radius: 50%; }
+
+/* SVG interactive node hover & cursor */
+.svg-loc { cursor: pointer; }
+.svg-loc:hover .svg-shape { filter: brightness(1.25); }
+.svg-loc.selected .svg-shape { stroke: #ffffff !important; stroke-width: 3 !important; }
 
 /* Setup Picker */
 .choice-cards { display: grid; grid-template-columns: repeat(auto-fill, minmax(170px, 1fr)); gap: 8px; }

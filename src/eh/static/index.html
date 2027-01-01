@@ -62,23 +62,47 @@
     </aside>
   </main>
 
-  <!-- MODAL: World Map (36 locations) -->
+  <!-- MODAL: World Map (36 locations, geographic SVG board + list) -->
   <div class="modal hidden" id="mapModal" role="dialog" aria-modal="true">
-    <div class="modal-sheet modal-wide">
+    <div class="modal-sheet modal-wide map-modal-sheet">
       <div class="modal-head">
         <h2>Карта мира (36 локаций)</h2>
         <button class="btn btn-ghost btn-sm" data-close="mapModal" type="button">Закрыть</button>
       </div>
       <div class="modal-toolbar">
-        <div class="seg-tabs" id="mapTabs">
+        <div class="seg-tabs" id="mapViewTabs">
+          <button class="seg-btn active" data-map-view="board" type="button">Карта поля</button>
+          <button class="seg-btn" data-map-view="list" type="button">Список</button>
+        </div>
+        <div class="seg-tabs" id="mapZoomGroup">
+          <button class="seg-btn active" data-map-zoom="1" type="button">100%</button>
+          <button class="seg-btn" data-map-zoom="1.45" type="button">145%</button>
+          <button class="seg-btn" data-map-zoom="1.9" type="button">190%</button>
+        </div>
+        <span class="muted small" id="mapCurrentHint"></span>
+      </div>
+      <div id="mapBoardPane">
+        <div class="map-svg-scroll" id="mapSvgScroll">
+          <div class="map-svg-wrap" id="mapSvgWrap"></div>
+        </div>
+        <div class="map-legend">
+          <span class="leg-item"><span class="leg-line leg-train"></span>Поезд (билет поезда)</span>
+          <span class="leg-item"><span class="leg-line leg-ship"></span>Корабль (билет корабля)</span>
+          <span class="leg-item"><span class="leg-line leg-uncharted"></span>Тропа (глушь)</span>
+          <span class="leg-item"><span class="leg-dot leg-city"></span>Город (цветная рамка = врата)</span>
+          <span class="leg-item"><span class="leg-dot leg-wild"></span>Глушь</span>
+          <span class="leg-item"><span class="leg-dot leg-sea"></span>Море</span>
+        </div>
+      </div>
+      <div id="mapListPane" class="hidden">
+        <div class="seg-tabs" id="mapTabs" style="margin-bottom:8px">
           <button class="seg-btn active" data-space="all" type="button">Все</button>
           <button class="seg-btn" data-space="city" type="button">Города</button>
           <button class="seg-btn" data-space="wild" type="button">Глушь</button>
           <button class="seg-btn" data-space="sea" type="button">Море</button>
         </div>
-        <span class="muted small" id="mapCurrentHint"></span>
+        <div class="map-body" id="mapBody"></div>
       </div>
-      <div class="map-body" id="mapBody"></div>
       <div class="loc-inspector card" id="locInspector"></div>
     </div>
   </div>
